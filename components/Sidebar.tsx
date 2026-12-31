@@ -115,10 +115,10 @@ export default function Sidebar({
         }`}
       >
         <div className="flex items-center gap-3 px-4 pb-4 pt-5">
-          <BrandMark className="h-8 w-8" alt="Kibon Chat" />
+          <BrandMark className="h-8 w-8" alt="NOVIS CHAT" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <span className="text-[15px] font-semibold tracking-[-0.03em]">Kibon Chat</span>
+              <span className="text-[15px] font-semibold tracking-[-0.03em]">NOVIS CHAT</span>
               <span className="rounded-full border border-line px-1.5 py-px text-[8.5px] font-medium uppercase tracking-[0.14em] text-muted">
                 Local
               </span>

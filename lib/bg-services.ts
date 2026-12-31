@@ -224,7 +224,7 @@ async function telegramTick(): Promise<void> {
       channelKey: "telegram",
       text: message.text,
       helpText:
-        "안녕하세요! Kibon Chat 봇입니다.\n메시지를 보내면 대화가 이어집니다.\n/new — 새 대화 시작\n/help — 도움말",
+        "안녕하세요! NOVIS CHAT 봇입니다.\n메시지를 보내면 대화가 이어집니다.\n/new — 새 대화 시작\n/help — 도움말",
       send: async (text) => {
         const sent = await sendTelegramMessage(tokenNow, chatIdText, text);
         if (!sent.ok) console.warn("[telegram] send failed:", sent.error);
@@ -372,7 +372,7 @@ async function runSlackConnection(settings: SlackSettings): Promise<void> {
         channelKey: "slack",
         text,
         helpText:
-          "안녕하세요! Kibon Chat 봇입니다.\n메시지를 보내면 대화가 이어집니다.\n/new — 새 대화 시작",
+          "안녕하세요! NOVIS CHAT 봇입니다.\n메시지를 보내면 대화가 이어집니다.\n/new — 새 대화 시작",
         send: async (reply) => {
           const result = await sendSlackMessage(botToken, ev.channel ?? "", reply);
           if (!result.ok) console.warn("[slack] send failed:", result.error);

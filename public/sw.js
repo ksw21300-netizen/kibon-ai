@@ -1,4 +1,4 @@
-/* Kibon Chat service worker: Web Push notifications */
+/* NOVIS CHAT service worker: Web Push notifications */
 self.addEventListener("install", () => {
   self.skipWaiting();
 });
@@ -14,7 +14,7 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { body: event.data ? event.data.text() : "새 알림이 있습니다." };
   }
-  const title = data.title || "Kibon Chat";
+  const title = data.title || "NOVIS CHAT";
   const options = {
     body: data.body || "",
     icon: "/brand/icon-192.png",

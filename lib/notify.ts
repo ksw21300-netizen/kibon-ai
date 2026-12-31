@@ -83,7 +83,7 @@ export async function notifyAll(text: string, pushPayload?: { title?: string; ur
   try {
     if ((await pushSubscriptionCount()) > 0) {
       result.push = await sendPushToAll({
-        title: pushPayload?.title || "Kibon Chat",
+        title: pushPayload?.title || "NOVIS CHAT",
         body: pushPayload?.body || text,
         url: pushPayload?.url || "/",
       });
@@ -123,7 +123,7 @@ export async function notifyChatComplete(input: {
   if (input.durationMs < settings.notify.longTaskSeconds * 1000) return {};
   const text = `💬 답변이 완료되었습니다: ${input.sessionTitle || "새 대화"}\n모델: ${input.model}\n${clip(input.preview, 600)}`;
   return notifyAll(text, {
-    title: `💬 ${input.sessionTitle || "Kibon Chat"}`,
+    title: `💬 ${input.sessionTitle || "NOVIS CHAT"}`,
     body: clip(input.preview, 300),
     url: input.sessionId ? `/?session=${input.sessionId}` : "/",
   });
@@ -131,7 +131,7 @@ export async function notifyChatComplete(input: {
 
 export async function sendTestNotification(channel: "all" | "telegram" | "slack" | "push" = "all") {
   const settings = getServerSettings();
-  const text = "🔔 Kibon Chat 테스트 알림입니다.";
+  const text = "🔔 NOVIS CHAT 테스트 알림입니다.";
   const results: {
     telegram?: { ok: boolean; error?: string };
     slack?: { ok: boolean; error?: string };
@@ -144,7 +144,7 @@ export async function sendTestNotification(channel: "all" | "telegram" | "slack"
     results.slack = await sendSlackWebhook(settings.slack.webhookUrl, text);
   }
   if (channel === "all" || channel === "push") {
-    results.push = await sendPushToAll({ title: "Kibon Chat", body: text, url: "/" });
+    results.push = await sendPushToAll({ title: "NOVIS CHAT", body: text, url: "/" });
   }
   return results;
 }

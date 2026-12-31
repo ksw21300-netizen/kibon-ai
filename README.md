@@ -1,4 +1,4 @@
-# Kibon Chat
+# NOVIS CHAT
 
 Ollama · MLX · DeepSeek · Qwen 등 **OpenAI 호환 모델과 대화하는 로컬 웹앱**입니다.
 ChatGPT처럼 쓰지만 대화는 내 컴퓨터의 SQLite(`data/chat.db`)에만 저장됩니다.
@@ -13,7 +13,7 @@ ChatGPT처럼 쓰지만 대화는 내 컴퓨터의 SQLite(`data/chat.db`)에만 
 - **작업 폴더 + AGENTS.md + 변경 diff**: 대화창 상단에서 작업 폴더를 고르면 해당 폴더의 `AGENTS.md`가 자동으로 시스템 프롬프트에 적용되고, 파일 도구(`read_file`·`list_files`·`write_file`·`run_command`)와 Claude/Codex/Hermes가 그 폴더에서 실행됩니다. 상단 배지로 변경 파일 수를 보고 git diff를 바로 확인합니다
 - **파일 미리보기 패널 (Claude/ChatGPT 스타일)**: `write_file` 등으로 파일을 만들면 오른쪽 패널이 자동으로 열려 Markdown·코드·텍스트·이미지·PDF를 바로 미리 봅니다. 상단 **파일** 버튼이나 메시지의 파일 칩으로 언제든 열 수 있고, 이 대화에서 만든 파일·작업 폴더 변경 파일·폴더 전체 파일 검색을 지원합니다 (복사·다운로드·새 창에서 열기, 모바일 전체 화면)
 - **완료 알림**: 긴 작업·루프 완료 시 **Telegram·Slack 웹훅/봇·브라우저 웹 푸시**로 알림. 설정 → 알림·봇에서 토큰/웹훅 연결과 테스트 전송을 지원합니다
-- **Telegram / Slack 봇**: 봇 토큰을 넣으면 Kibon Chat이 롱 폴링(Telegram)·Socket Mode(Slack)로 메시지를 받아 대화를 이어갑니다. 공인 URL 없이 동작합니다
+- **Telegram / Slack 봇**: 봇 토큰을 넣으면 NOVIS CHAT이 롱 폴링(Telegram)·Socket Mode(Slack)로 메시지를 받아 대화를 이어갑니다. 공인 URL 없이 동작합니다
 - **안전 모드 + 도구 실행 로그**: 설정 → 안전·로그에서 승인 모드를 켜면 `write_file`·`run_command`·이미지 편집·플러그인 도구 실행 전에 승인 모달이 뜹니다. 모든 도구 실행 인자/결과는 로그에 남습니다
 - **자동 백업 & 복원**: 매일 자동으로 대화 DB와 업로드 파일을 `data/backups/*.tar.gz`로 백업하고, 설정 → 백업에서 생성·다운로드·복원(복원 전 자동 백업 포함)을 지원합니다
 - **대화 메모리 + 시맨틱 검색**: 전역/대화/프로젝트 범위 메모리를 저장해 관련 대화에 자동 참고하고, 메시지 임베딩으로 의미 기반 대화 검색을 수행합니다 (Ollama `nomic-embed-text` 등)
@@ -27,7 +27,7 @@ ChatGPT처럼 쓰지만 대화는 내 컴퓨터의 SQLite(`data/chat.db`)에만 
 - **프롬프트 라이브러리** (빠른 작업 + 내 저장 프롬프트)
 - **플러그인 (로컬 MCP)**: 입력창의 **플러그인** 버튼에서 로컬 stdio MCP 서버를 추가·켜기·끄기·삭제합니다. 켠 서버의 도구가 모든 모델의 도구 목록에 자동으로 추가됩니다 (`<플러그인>__<도구>` 이름)
 - **스킬 (SKILL.md)**: 입력창의 **스킬** 버튼에서 프로젝트 `skills/`·`~/.agents/skills`·`~/.claude/skills`·`~/.codex/skills`·Hermes 프로필 스킬·Cloudroom 전역 스킬을 찾아 켭니다. 선택한 스킬 지침이 다음 메시지부터 모든 모델의 시스템 프롬프트(또는 Hermes 추가 지침)에 들어갑니다
-- **루프 (예약 자동 실행)**: 입력창의 **루프** 버튼에서 "N분마다" 또는 "매일 HH:MM(한국 시간)"으로 프롬프트를 예약합니다. **지금 실행**도 가능하고, 결과는 `루프: 이름` 대화로 저장됩니다. 자동 실행은 Kibon Chat 서버가 켜져 있는 동안 동작합니다
+- **루프 (예약 자동 실행)**: 입력창의 **루프** 버튼에서 "N분마다" 또는 "매일 HH:MM(한국 시간)"으로 프롬프트를 예약합니다. **지금 실행**도 가능하고, 결과는 `루프: 이름` 대화로 저장됩니다. 자동 실행은 NOVIS CHAT 서버가 켜져 있는 동안 동작합니다
 - **비교 모드** (두 모델에 같은 질문을 동시에 · 이미지 인식은 모델별로 적용)
 - **Claude 구독 연동**: 컴퓨터에 설치·로그인된 **Claude Code CLI**의 Claude Pro/Max 구독을 그대로 사용합니다. 모델 선택의 `Claude 구독 (Claude Code)` 그룹에서 Claude Sonnet·Opus·Haiku를 고르면 스트리밍, 사고 과정, 이미지 인식, 도구(사진 보정 포함), 제목 자동 생성까지 모두 구독으로 동작합니다 (API 키 불필요, `claude auth login` 필요)
 - **ChatGPT Codex 연동**: 컴퓨터에 설치·로그인된 **Codex CLI**(`codex login`)의 ChatGPT 계정을 그대로 사용합니다. 모델 선택의 `ChatGPT Codex (Codex CLI)` 그룹에서 Codex GPT 모델을 고르면 스트리밍, 사고 과정, 이미지 인식, 도구(사진 보정 포함), 제목 자동 생성까지 ChatGPT 계정으로 동작합니다 (API 키 불필요, `codex login status`로 확인)

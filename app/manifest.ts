@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Kibon Chat",
-    short_name: "Kibon",
+    name: "NOVIS CHAT",
+    short_name: "NOVIS CHAT",
     description: "Ollama · DeepSeek · Qwen 등 OpenAI 호환 모델과 대화하는 로컬 채팅 앱",
     start_url: "/",
     display: "standalone",

@@ -169,7 +169,7 @@ describe("hermes agent helpers", () => {
       extraInstructions: "선택한 스킬 지침",
       uploadsDir,
     });
-    expect(fresh.prompt).toContain("[Kibon Chat 추가 지침]");
+    expect(fresh.prompt).toContain("[NOVIS CHAT 추가 지침]");
     expect(fresh.prompt).toContain("선택한 스킬 지침");
     expect(fresh.prompt).toContain("사용자:");
     expect(fresh.prompt).toContain("어시스턴트:");

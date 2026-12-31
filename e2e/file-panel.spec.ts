@@ -9,7 +9,7 @@ test("right file panel lists workspace files and previews markdown", async ({ pa
 
   await panel.getByPlaceholder("파일 검색…").fill("README.md");
   await panel.getByRole("button", { name: /^README\.md README\.md$/ }).click();
-  await expect(panel.getByRole("heading", { name: "Kibon Chat", level: 1 })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "NOVIS CHAT", level: 1 })).toBeVisible();
 
   await panel.getByRole("button", { name: "파일 패널 닫기" }).click();
   await expect(panel).toBeHidden();
@@ -50,11 +50,11 @@ test("write_file tool event opens the created file on the right", async ({ page 
 
   const panel = page.getByRole("complementary", { name: "파일 미리보기 패널" });
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("heading", { name: "Kibon Chat", level: 1 })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "NOVIS CHAT", level: 1 })).toBeVisible();
 
   await panel.getByRole("button", { name: "파일 패널 닫기" }).click();
   await expect(panel).toBeHidden();
   await page.locator('main button[title*="파일에 저장했습니다"]').first().click();
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("heading", { name: "Kibon Chat", level: 1 })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "NOVIS CHAT", level: 1 })).toBeVisible();
 });

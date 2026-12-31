@@ -794,7 +794,7 @@ export default function ChatApp() {
 
   const exportChat = useCallback(() => {
     if (!messages.length) return;
-    const title = activeSession?.title?.trim() || "Kibon Chat";
+    const title = activeSession?.title?.trim() || "NOVIS CHAT";
     const md = sessionToMarkdown(title, messages);
     const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -811,7 +811,7 @@ export default function ChatApp() {
   if (!mounted) {
     return (
       <div className="app-backdrop flex h-dvh items-center justify-center text-muted">
-        <BrandMark className="h-7 w-7 animate-pulse" alt="Kibon Chat" />
+        <BrandMark className="h-7 w-7 animate-pulse" alt="NOVIS CHAT" />
       </div>
     );
   }

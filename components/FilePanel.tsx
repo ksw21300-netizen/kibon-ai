@@ -301,7 +301,7 @@ export default function FilePanel({
   const searching = query.trim().length > 0;
   const displayPath = file?.path ?? selectedPath ?? "";
   const displayName = displayPath ? baseName(displayPath) : "";
-  const rootLabel = tree?.dir ? baseName(tree.dir) : dir ? baseName(dir) : "Kibon Chat";
+  const rootLabel = tree?.dir ? baseName(tree.dir) : dir ? baseName(dir) : "NOVIS CHAT";
 
   const copyFile = async () => {
     if (!file?.text) return;

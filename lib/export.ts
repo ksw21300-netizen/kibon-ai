@@ -9,7 +9,7 @@ export type ExportMessage = {
 
 /** Convert a chat session into a portable Markdown document. */
 export function sessionToMarkdown(title: string, messages: ExportMessage[], exportedAt: Date = new Date()): string {
-  const heading = (title || "").replace(/\r?\n/g, " ").trim() || "Kibon Chat";
+  const heading = (title || "").replace(/\r?\n/g, " ").trim() || "NOVIS CHAT";
   const lines = [`# ${heading}`, "", `- 내보낸 시각: ${exportedAt.toISOString()}`, ""];
 
   for (const m of messages) {

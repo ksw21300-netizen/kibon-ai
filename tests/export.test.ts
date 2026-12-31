@@ -32,7 +32,7 @@ describe("sessionToMarkdown", () => {
 
   it("falls back to a default title and skips empty unknown roles", () => {
     const md = sessionToMarkdown("   ", [{ role: "system", content: "hidden" }], exportedAt);
-    expect(md.startsWith("# Kibon Chat")).toBe(true);
+    expect(md.startsWith("# NOVIS CHAT")).toBe(true);
     expect(md).not.toContain("hidden");
   });
 });

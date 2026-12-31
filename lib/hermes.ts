@@ -290,7 +290,7 @@ export function buildHermesPrompt(opts: HermesPromptOptions): HermesPrompt {
     body = `다음은 지금까지의 대화입니다. 마지막 사용자 메시지에 이어서 자연스럽게 답하세요.\n\n${body}`;
   }
   const extra = (opts.extraInstructions ?? "").trim();
-  const prompt = extra ? `[Kibon Chat 추가 지침]\n${extra}\n\n${body}` : body;
+  const prompt = extra ? `[NOVIS CHAT 추가 지침]\n${extra}\n\n${body}` : body;
   return { prompt, ...(imagePath ? { imagePath } : {}) };
 }
 

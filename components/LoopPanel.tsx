@@ -391,7 +391,7 @@ export default function LoopPanel({ modelSource, onOpenSession, onLoopsChanged }
       )}
 
       <p className="mt-2.5 px-1 text-[10.5px] leading-relaxed text-muted">
-        자동 실행은 Kibon Chat 서버가 켜져 있는 동안 동작합니다. 꺼져 있는 동안 지난 실행은 다음 시작 시 1회
+        자동 실행은 NOVIS CHAT 서버가 켜져 있는 동안 동작합니다. 꺼져 있는 동안 지난 실행은 다음 시작 시 1회
         따라잡습니다.
       </p>
     </div>
