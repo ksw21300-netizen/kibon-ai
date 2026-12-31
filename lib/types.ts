@@ -85,6 +85,9 @@ export type ModelInfo = {
 };
 
 export const DEFAULT_BASE_URL = "http://localhost:11434/v1";
+export const DEFAULT_CHAT_MODEL = "qwen4-hermes:latest";
+/** Vision-capable local model used to describe images for text-only models (e.g. qwen4-hermes). */
+export const DEFAULT_VISION_HELPER_MODEL = "qwen3-vl:8b";
 export const DEFAULT_EMBEDDING_MODEL = "nomic-embed-text";
 export const DEFAULT_SYSTEM =
   "당신은 사용자의 컴퓨터에서 실행되는 유능한 AI 어시스턴트입니다. 질문에 정확하고 간결하게 답하고, 필요한 경우 코드 예시를 들어 설명하세요. 한국어로 답하세요.";

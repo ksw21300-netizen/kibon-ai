@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSettings } from "@/lib/store";
-import type { ChatMessage, ModelInfo, SessionInfo, Settings } from "@/lib/types";
+import { DEFAULT_VISION_HELPER_MODEL, type ChatMessage, type ModelInfo, type SessionInfo, type Settings } from "@/lib/types";
 import Composer from "./Composer";
 import MessageList, { type StreamView, type UiMessage } from "./MessageList";
 import ModelSelect from "./ModelSelect";
@@ -145,7 +145,7 @@ export default function ChatApp() {
         );
         const current = useSettings.getState().model;
         const currentInfo = list.find((m) => m.id === current);
-        if ((!current || currentInfo?.embedding) && candidates.length > 0) {
+        if ((!current || !currentInfo || currentInfo.embedding) && candidates.length > 0) {
           updateSettings({ model: candidates[0].id });
         }
       })
@@ -292,6 +292,8 @@ export default function ChatApp() {
     };
     const supportsVision = supportsVisionFor(primaryModel);
     const visionModels = modelsToRun.filter((m) => supportsVisionFor(m));
+    const visionHelperModel =
+      models.find((m) => !m.embedding && m.capabilities?.includes("vision"))?.id ?? DEFAULT_VISION_HELPER_MODEL;
     const supportsTools = toolsEnabled
       ? modelSource === "ollama" && caps && caps.length > 0
         ? caps.includes("tools")
@@ -321,6 +323,7 @@ export default function ChatApp() {
           embeddingModel,
           vision: supportsVision,
           visionModels,
+          visionHelperModel,
           imageBackend,
           imageEndpoint,
           imageModel,

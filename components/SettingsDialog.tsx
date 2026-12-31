@@ -333,7 +333,8 @@ function ImagePanel({
       <p className="text-[13px] font-medium">이미지 편집 (사진 보정)</p>
       <p className="mt-1 text-[11px] leading-relaxed text-muted">
         채팅에 사진을 첨부하고 &ldquo;터프하게 보정해줘&rdquo;처럼 요청하면 AI가 <code>edit_image</code> 도구로
-        보정한 이미지를 만들어 답변에 넣어줍니다.
+        보정한 이미지를 만들어 답변에 넣어줍니다. 이미지를 직접 보지 못하는 모델(<code>qwen4-hermes</code> 등)은
+        설치된 이미지 인식 모델(<code>qwen3-vl:8b</code>)이 사진을 대신 읽어 내용을 설명해 줍니다.
       </p>
       <div className="mt-3 space-y-3">
         <Field label="편집 엔진">

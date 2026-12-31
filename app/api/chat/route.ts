@@ -41,6 +41,8 @@ type ChatBody = {
   vision?: boolean;
   /** Models (among primary/compare) that support vision. Overrides `vision`. */
   visionModels?: string[];
+  /** Local vision model that describes attached images for text-only models (Ollama only). */
+  visionHelperModel?: string;
   imageBackend?: "filter" | "local";
   imageEndpoint?: string;
   imageModel?: string;
@@ -85,6 +87,7 @@ export async function POST(request: Request) {
   const ragEnabled = Boolean(body.ragEnabled);
   const embeddingModel = String(body.embeddingModel ?? "").trim();
   const ollama = Boolean(body.ollama);
+  const visionHelperModel = String(body.visionHelperModel ?? "").trim();
   const visionSet = new Set<string>(
     Array.isArray(body.visionModels)
       ? body.visionModels.filter((x): x is string => typeof x === "string")
@@ -183,6 +186,7 @@ export async function POST(request: Request) {
     const imageHint =
       "이미지 편집 도구(edit_image)를 사용할 수 있습니다. 사용자가 첨부한 사진의 보정·편집을 요청하면 반드시 edit_image를 호출하고, " +
       "결과로 받은 Markdown 이미지(![...](/api/uploads/...))를 최종 답변에 포함해 보여주세요. " +
+      "사진 파일명을 모르면 image 값에 \"image\"라고 넣어도 가장 최근에 첨부한 사진을 자동으로 사용합니다. " +
       "프리셋: tough(터프/드라마틱), dramatic, vivid, warm, cool, bw, vintage, soft, clean. " +
       "세부 조정: brightness·contrast·saturation·sharpness(배수, 1=유지), warmth(-0.5~0.5), vignette(0~0.8), grain(0~30), fade(0~0.4), grayscale.";
     systemPrompt = systemPrompt ? `${systemPrompt}\n\n${imageHint}` : imageHint;
@@ -190,8 +194,10 @@ export async function POST(request: Request) {
 
   if (messages.some((m) => m.content.includes("](/api/uploads/"))) {
     const blind = modelList.filter((m) => !visionSet.has(m));
-    if (blind.length) {
-      const visionNote = `${blind.join(", ")} 모델은 이미지를 볼 수 없어 이미지 대신 파일 이름만 전달합니다. 사진 내용을 이해하려면 이미지 인식(vision) 모델을 사용하세요.`;
+    const bridgeReady = ollama && Boolean(visionHelperModel);
+    const blindWithoutBridge = bridgeReady ? [] : blind;
+    if (blindWithoutBridge.length) {
+      const visionNote = `${blindWithoutBridge.join(", ")} 모델은 이미지를 볼 수 없어 이미지 대신 파일 이름만 전달합니다. 사진 내용을 이해하려면 이미지 인식(vision) 모델을 사용하세요.`;
       notice = notice ? `${notice} ${visionNote}` : visionNote;
     }
   }
@@ -242,6 +248,7 @@ export async function POST(request: Request) {
           systemPrompt,
           trimmedMessages: trimmedResult.messages,
           visionSet,
+          visionHelperModel,
           lastImage,
           temperature,
           maxTokens,
@@ -289,6 +296,7 @@ type RunArgs = {
   systemPrompt: string;
   trimmedMessages: IncomingMessage[];
   visionSet: Set<string>;
+  visionHelperModel: string;
   lastImage?: string;
   temperature: number;
   maxTokens: number;
@@ -318,11 +326,7 @@ async function runModel(args: RunArgs): Promise<void> {
   };
 
   const vision = args.visionSet.has(model);
-  const modelMessages: ChatCompletionMessageParam[] = args.trimmedMessages.map((m) => {
-    const built = buildLLMContent(m.content, vision);
-    if (typeof built === "string") return { role: m.role, content: built } as ChatCompletionMessageParam;
-    return { role: "user", content: built } as ChatCompletionMessageParam;
-  });
+  const modelMessages = await buildMessagesForModel(args, model, vision, send);
 
   const working: ChatCompletionMessageParam[] = [
     ...(args.systemPrompt ? [{ role: "system" as const, content: args.systemPrompt }] : []),
@@ -520,6 +524,125 @@ async function runModel(args: RunArgs): Promise<void> {
     }
     send({ type: "error", stream: streamIndex, error: message });
   }
+}
+
+type VisionArgs = Pick<
+  RunArgs,
+  "baseUrl" | "ollama" | "keepAlive" | "request" | "trimmedMessages" | "visionHelperModel"
+>;
+
+/** In-memory cache of vision-helper descriptions keyed by file name/size/mtime. */
+const imageDescriptionCache = new Map<string, string>();
+
+async function describeImageWithHelper(args: VisionArgs, name: string): Promise<string | null> {
+  const safe = path.basename(name);
+  const full = path.join(UPLOADS_DIR, safe);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(full);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile() || stat.size > 8_000_000) return null;
+  const cacheKey = `${safe}:${stat.size}:${stat.mtimeMs}`;
+  const cached = imageDescriptionCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const b64 = fs.readFileSync(full).toString("base64");
+    const root = args.baseUrl.replace(/\/v1\/?$/, "");
+    const body: Record<string, unknown> = {
+      model: args.visionHelperModel,
+      messages: [
+        {
+          role: "user",
+          content:
+            "이 이미지를 한국어로 자세히 설명해 주세요. 이미지 속 글자는 원문 그대로 옮기고, 주요 사물·사람·색감·분위기·구도를 포함하세요. " +
+            "사용자가 이 설명을 바탕으로 질문하거나 사진 보정을 요청할 수 있으니 구체적으로 적어 주세요.",
+          images: [b64],
+        },
+      ],
+      stream: false,
+      think: false,
+      options: { temperature: 0.2, num_predict: 2048 },
+    };
+    if (args.keepAlive) body.keep_alive = args.keepAlive;
+    const res = await fetch(`${root}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: args.request.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { message?: { content?: string }; response?: string };
+    const description = String(data.message?.content ?? data.response ?? "").trim();
+    if (!description) return null;
+    imageDescriptionCache.set(cacheKey, description);
+    return description;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build the message list for one model.
+ * Vision models receive the actual images; text-only Ollama models get a text description
+ * generated by the local vision helper model (e.g. qwen4-hermes + qwen3-vl:8b).
+ */
+async function buildMessagesForModel(
+  args: RunArgs,
+  model: string,
+  vision: boolean,
+  send: (payload: Record<string, unknown>) => void,
+): Promise<ChatCompletionMessageParam[]> {
+  if (vision) {
+    return args.trimmedMessages.map((m) => {
+      const built = buildLLMContent(m.content, true);
+      if (typeof built === "string") return { role: m.role, content: built } as ChatCompletionMessageParam;
+      return { role: "user", content: built } as ChatCompletionMessageParam;
+    });
+  }
+
+  const hasImages = args.trimmedMessages.some((m) => m.content.includes("](/api/uploads/"));
+  const descriptions = new Map<string, string>();
+  const canBridge = hasImages && args.ollama && Boolean(args.visionHelperModel);
+  if (canBridge) {
+    const names: string[] = [];
+    for (const m of args.trimmedMessages) {
+      for (const match of m.content.matchAll(IMAGE_MD_RE)) {
+        const name = match[3];
+        if (name && !names.includes(name)) names.push(name);
+      }
+    }
+    send({
+      type: "notice",
+      message: `${model} 모델이 이미지를 이해할 수 있도록 ${args.visionHelperModel}가 사진을 먼저 읽는 중입니다…`,
+    });
+    for (const name of names) {
+      const description = await describeImageWithHelper(args, name);
+      if (description) descriptions.set(name, description);
+    }
+    const bridgeNote = descriptions.size
+      ? `${model} 모델은 이미지를 직접 보지 못해 ${args.visionHelperModel}가 사진을 읽은 설명을 바탕으로 답합니다.`
+      : `${model} 모델은 이미지를 직접 보지 못하고 ${args.visionHelperModel}로 이미지를 읽지 못해 파일 이름만 전달합니다.`;
+    send({ type: "notice", message: bridgeNote });
+  }
+
+  return args.trimmedMessages.map((m) => {
+    if (!m.content.includes("](/api/uploads/") || !descriptions.size) {
+      const built = buildLLMContent(m.content, false);
+      return { role: m.role, content: built } as ChatCompletionMessageParam;
+    }
+    const content = m.content
+      .replace(IMAGE_MD_RE, (_all: string, alt: string, _url: string, name: string) => {
+        const description = descriptions.get(name);
+        if (!description) return `(이미지 첨부: ${alt || name})`;
+        return `\n\n[첨부 이미지: ${alt || name} — ${args.visionHelperModel}가 대신 읽은 내용]\n${description}\n`;
+      })
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return { role: m.role, content: content || "(이미지 첨부)" } as ChatCompletionMessageParam;
+  });
 }
 
 type NativeMessage = { role: string; content: string; images?: string[] };

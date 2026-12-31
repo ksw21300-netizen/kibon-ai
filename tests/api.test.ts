@@ -242,6 +242,113 @@ describe("POST /api/chat", () => {
     }
   });
 
+  it("bridges images through a vision helper for text-only models (and caches descriptions)", async () => {
+    const bridgeFile = path.join(UPLOADS, "__test-bridge.png");
+    fs.mkdirSync(UPLOADS, { recursive: true });
+    fs.writeFileSync(bridgeFile, tinyPng);
+    const prevHandler = chatHandler;
+    try {
+      let helperCalls = 0;
+      chatHandler = (body, rec, res) => {
+        if (rec.url === "/api/chat") {
+          helperCalls++;
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              message: {
+                role: "assistant",
+                content: "빨간 원, 파란 사각형, 초록 삼각형과 'KIBON 42' 글자가 보입니다.",
+              },
+              done: true,
+            }),
+          );
+          return;
+        }
+        sse(res, [
+          chunk(body.model, { content: "사진 설명을 바탕으로 답합니다." }),
+          chunk(body.model, {}, "stop", { prompt_tokens: 10, completion_tokens: 4 }),
+        ]);
+      };
+
+      const body = {
+        model: "qwen4-hermes",
+        ollama: true,
+        visionModels: [],
+        visionHelperModel: "qwen3-vl:8b",
+        toolsEnabled: false,
+        messages: [
+          { role: "user", content: "이 이미지 설명해줘\n\n![pic](/api/uploads/__test-bridge.png)" },
+        ],
+      };
+      const result = await postChat(body);
+
+      expect(requests.length).toBe(2);
+      const helperReq = requests.find((r) => r.url === "/api/chat")!;
+      expect(helperReq.body.model).toBe("qwen3-vl:8b");
+      expect(helperReq.body.stream).toBe(false);
+      expect(helperReq.body.think).toBe(false);
+      expect(helperReq.body.messages[0].images[0]).toBe(tinyPng.toString("base64"));
+
+      const upstream = requests.find((r) => r.url === "/v1/chat/completions")!;
+      const last = upstream.body.messages[upstream.body.messages.length - 1];
+      expect(typeof last.content).toBe("string");
+      expect(last.content).toContain("KIBON 42");
+      expect(last.content).toContain("대신 읽은 내용");
+      expect(JSON.stringify(upstream.body.messages)).not.toContain("image_url");
+      const notices = result.notices.map((n) => n.message).join(" ");
+      expect(notices).toContain("qwen3-vl:8b");
+      expect(notices).toContain("사진을 읽은 설명");
+      expect(result.done[0].content).toContain("사진 설명");
+      expect(helperCalls).toBe(1);
+
+      // Same image in the next request reuses the cached description.
+      requests = [];
+      const second = await postChat(body);
+      expect(second.done[0].content).toContain("사진 설명");
+      expect(requests.filter((r) => r.url === "/api/chat").length).toBe(0);
+      expect(helperCalls).toBe(1);
+    } finally {
+      chatHandler = prevHandler;
+      fs.rmSync(bridgeFile, { force: true });
+    }
+  });
+
+  it("falls back to the image filename when the vision helper fails", async () => {
+    const bridgeFile = path.join(UPLOADS, "__test-bridge-fail.png");
+    fs.mkdirSync(UPLOADS, { recursive: true });
+    fs.writeFileSync(bridgeFile, tinyPng);
+    try {
+      chatHandler = (body, rec, res) => {
+        if (rec.url === "/api/chat") {
+          res.writeHead(500);
+          res.end("helper down");
+          return;
+        }
+        sse(res, [
+          chunk(body.model, { content: "파일 이름만 보고 답합니다." }),
+          chunk(body.model, {}, "stop", { prompt_tokens: 6, completion_tokens: 2 }),
+        ]);
+      };
+      const result = await postChat({
+        model: "qwen4-hermes",
+        ollama: true,
+        visionModels: [],
+        visionHelperModel: "qwen3-vl:8b",
+        toolsEnabled: false,
+        messages: [
+          { role: "user", content: "이미지는?\n\n![pic](/api/uploads/__test-bridge-fail.png)" },
+        ],
+      });
+      const upstream = requests.find((r) => r.url === "/v1/chat/completions")!;
+      const last = upstream.body.messages[upstream.body.messages.length - 1];
+      expect(last.content).toContain("이미지 첨부");
+      expect(result.notices.map((n) => n.message).join(" ")).toContain("파일 이름만");
+      expect(result.done[0].content).toContain("파일 이름만 보고");
+    } finally {
+      fs.rmSync(bridgeFile, { force: true });
+    }
+  });
+
   it("skips duplicate tool calls and nudges the model to finish", async () => {
     chatHandler = (body, _rec, res) => {
       const hasNudge = body.messages.some(
