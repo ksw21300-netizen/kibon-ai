@@ -43,7 +43,8 @@ pnpm dev            # http://localhost:3210
 
 ### 3. 6채널 콘텐츠 스튜디오
 - 채널별 규격(제목/본문/이미지/해시태그 길이)에 맞춘 한국어 초안 생성. 앵글 6종(후기형·꿀팁형·비교형·Q&A형·로컬형·신제품 소식) + A/B 변형 재생성.
-- **AI 모델(OpenAI 호환: Claude·Gemini·Solar·OpenAI·Venice·Ollama)** 연결 시 AI가 집필하고, 키가 없거나 실패하면 **내장 템플릿 엔진**이 자동 폴백한다. 템플릿만으로도 6개 채널 모두 검수 100점 품질.
+- **AI 모델(OpenAI 호환: Claude·Gemini·Solar·OpenAI·Venice·Ollama + Claude 구독 Code CLI)** 연결 시 AI가 집필하고, 키·CLI가 없거나 실패하면 **내장 템플릿 엔진**이 자동 폴백한다. 템플릿만으로도 6개 채널 모두 검수 100점 품질.
+- **Claude 구독(Claude Code CLI)**: Claude Pro/Max 구독이 있으면 API 키·종량제 결제 없이 `claude auth login` 로그인만으로 Claude가 집필한다. 설정 → AI 모델에서 ‘Claude 구독 (Claude Code CLI)’ 프리셋 선택(모델: sonnet/opus/haiku), CLI 설치·로그인 상태와 연결 테스트를 화면에서 확인.
 - **카드 이미지 자동 생성(sharp)**: 인스타/스레드/카페/블로그는 1080×1350, 유튜브 1280×720, SEO 1200×630. 상품 사진 위에 그라데이션+헤드라인+가격 오버레이.
 - 유튜브: 제목 3안·썸네일 문구·설명란·챕터·타임라인 대본. 구글 SEO: 메타 타이틀/설명·슬러그·JSON-LD·OG 이미지.
 - **미리보기**: 채널별 실제 UI 목업(인스타 폰 프레임, 스레드, 네이버 블로그/카페, 유튜브, 구글 SERP).
@@ -76,7 +77,7 @@ pnpm dev            # http://localhost:3210
 - 현재 지표는 미리보기 발행용 시뮬레이션이며(배너로 명시), 실제 계정 연동 수집은 Phase 2다.
 
 ### 8. 설정
-- AI 프리셋 카드(Claude/Gemini/Solar/OpenAI/Venice/Ollama) + 연결 테스트 + 키 로컬 저장.
+- AI 프리셋 카드(Claude API/Claude 구독 CLI/Gemini/Solar/OpenAI/Venice/Ollama) + 연결 테스트 + 키 로컬 저장. Claude 구독 CLI는 설치·로그인 상태를 표시한다.
 - 채널별 계정/토큰/핸들/상태 관리, 네이버 로그인 세션 실행, 공개 Base URL, 자동 운영 기본값.
 
 ## 샘플 상품
@@ -91,7 +92,7 @@ pnpm dev            # http://localhost:3210
 | --- | --- | --- |
 | ① 품질 최우선 | **Claude Sonnet 4.5** + Gemini 2.5 Flash | 최종 카피·롱폼 블로그·캠페인 기획 / 대량 초안·이미지 |
 | ② 가성비 대량 | **Upstage Solar Pro 2** + Gemini 2.5 Flash | 한국어 블로그·카페 대량 생산 (국내 서버·저비용) |
-| ③ 무료·로컬 | **Ollama** (qwen4-hermes 등) | 데이터 외부 유출 없음, NOVIS CHAT 로컬 모델 재사용 |
+| ③ 무료·로컬 | **Claude 구독(Code CLI)** 또는 **Ollama** | Claude Pro/Max 구독 그대로 사용(API 키 불필요) / 완전 로컬·무료 |
 
 키가 없으면 템플릿 엔진으로 전체 기능이 동작한다. 모델 라우팅(저비용 모델 초안 → 고성능 모델 윤문 → 경량 검수)은 Phase 2에서 본격화한다.
 
@@ -113,7 +114,7 @@ promo/
 ├─ apps/web/
 │  ├─ app/                 페이지(대시보드·고객사·상품·캠페인·스튜디오·배포·성과·설정·미리보기) + API 라우트
 │  ├─ components/          Sidebar·AppShell·ContentEditor·ContentPreview·SettingsPanel 등
-│  ├─ lib/                 db·store·channels·ai·generator·review·images·planner·pipeline·publisher·adapters·scheduler·insights·seed
+│  ├─ lib/                 db·store·channels·ai·claude-cli·generator·review·images·planner·pipeline·publisher·adapters·scheduler·insights·seed
 │  ├─ scripts/             make-sample-images.mjs, naver-login.mjs
 │  ├─ tests/               pipeline.test.ts
 │  └─ instrumentation.ts   스케줄러 부트스트랩
@@ -126,6 +127,7 @@ promo/
 - `NOVIS_DATA_DIR`: DB·미디어·브라우저 세션 저장 경로(기본 `apps/web/data`)
 - `PUBLIC_BASE_URL`: Meta API가 이미지를 가져갈 공개 URL(설정 화면의 공개 Base URL과 동일)
 - `CHROME_PATH`: 네이버 자동화/로그인용 Chrome 경로(미지정 시 자동 탐지)
+- `CLAUDE_CLI_PATH`: Claude Code CLI 경로(미지정 시 PATH·홈 디렉터리에서 자동 탐지)
 
 ## 알려진 한계 (Phase 2 예정)
 - 네이버 블로그/카페 브라우저 자동화는 SmartEditor 셀렉터 변경에 취약할 수 있는 **베타**다. 실패 시 스크린샷과 오류가 기록되며, 복사/ZIP 폴백을 항상 제공한다.

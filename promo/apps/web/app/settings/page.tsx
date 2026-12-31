@@ -1,6 +1,7 @@
 import { getCurrentClient } from "@/lib/context";
 import { AI_PRESETS, aiStatus, getAiConfig } from "@/lib/ai";
 import { getAllSettings, listAccounts } from "@/lib/store";
+import { getClaudeCliStatus } from "@/lib/claude-cli";
 import type { ChannelAccount, ChannelId } from "@/lib/types";
 import { PageHeader } from "@/components/ui";
 import SettingsPanel from "@/components/SettingsPanel";
@@ -16,6 +17,7 @@ export default async function SettingsPage() {
   const accounts: Record<string, ChannelAccount> = {};
   for (const a of accountRows) accounts[a.channel as ChannelId] = a;
 
+  const cliStatus = await getClaudeCliStatus();
   const rawKey = s.ai_api_key || "";
   const keyHint = cfg ? (cfg.source === "env" ? "환경변수" : rawKey ? `····${rawKey.slice(-4)}` : "") : "";
 
@@ -41,6 +43,12 @@ export default async function SettingsPage() {
           auto_mode: s.auto_mode || "preview",
           public_base_url: s.public_base_url || "",
           auto_use_ai: s.auto_use_ai ?? "true",
+        }}
+        claudeCli={{
+          installed: cliStatus.installed,
+          loggedIn: cliStatus.loggedIn,
+          plan: cliStatus.plan,
+          version: cliStatus.version,
         }}
       />
     </div>

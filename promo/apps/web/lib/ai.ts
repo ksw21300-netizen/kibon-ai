@@ -1,4 +1,5 @@
 import { getAllSettings, getSetting } from "./store";
+import { claudeCliComplete } from "./claude-cli";
 
 export interface AiConfig {
   provider: string;
@@ -26,6 +27,15 @@ export const AI_PRESETS: {
     envKey: "ANTHROPIC_API_KEY",
     strength: "한국어 뉘앙스·설득형 카피 최상",
     recommendedFor: "최종 카피, 롱폼 블로그, 캠페인 기획 (메인 추천)",
+  },
+  {
+    provider: "claude-cli",
+    label: "Claude 구독 (Claude Code CLI)",
+    baseUrl: "",
+    model: "sonnet",
+    envKey: "CLAUDE_CLI_PATH",
+    strength: "Claude Pro/Max 구독 그대로 사용 · API 키·종량제 결제 불필요",
+    recommendedFor: "이미 Claude 구독 중이라면 추가 비용 0 (CLI 로그인만 필요)",
   },
   {
     provider: "gemini",
@@ -80,6 +90,17 @@ export function getAiConfig(): AiConfig | null {
   const model = s.ai_model || "";
   const baseUrl = s.ai_base_url || "";
   const apiKey = s.ai_api_key || "";
+
+  if (provider === "claude-cli" && model) {
+    return {
+      provider,
+      baseUrl,
+      apiKey: apiKey || "cli",
+      model,
+      label: `Claude 구독 · ${model} (CLI)`,
+      source: "settings",
+    };
+  }
 
   if (provider && model && baseUrl && (apiKey || provider === "ollama" || provider === "custom")) {
     return {
@@ -162,6 +183,16 @@ export async function callAiText(
   if (!cfg) throw new Error("AI 모델이 설정되지 않았습니다.");
   const maxTokens = opts.maxTokens ?? 3000;
   const temperature = opts.temperature ?? 0.7;
+
+  if (cfg.provider === "claude-cli") {
+    const { text, model } = await claudeCliComplete({
+      model: cfg.model,
+      system,
+      prompt: user,
+      timeoutMs: 150000,
+    });
+    return { text, model };
+  }
 
   if (cfg.provider === "anthropic") {
     const res = await fetch(cfg.baseUrl, {

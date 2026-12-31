@@ -60,11 +60,13 @@ export default function SettingsPanel({
   ai,
   accounts,
   settings,
+  claudeCli,
 }: {
   presets: Preset[];
   ai: { provider: string; baseUrl: string; model: string; hasKey: boolean; keyHint: string; label: string };
   accounts: Record<string, ChannelAccount>;
   settings: { auto_mode: string; public_base_url: string; auto_use_ai: string };
+  claudeCli?: { installed: boolean; loggedIn: boolean; plan?: string; version?: string };
 }) {
   const router = useRouter();
 
@@ -81,10 +83,12 @@ export default function SettingsPanel({
   function choosePreset(p: Preset) {
     setProvider(p.provider);
     setBaseUrl(p.baseUrl);
-    setModel(p.model);
+    setModel(p.provider === "claude-cli" ? "sonnet" : p.model);
     setAiMsg("");
     setAiErr("");
   }
+
+  const isCli = provider === "claude-cli";
 
   async function saveAi() {
     setAiBusy("save");
@@ -93,10 +97,11 @@ export default function SettingsPanel({
     try {
       const payload: Record<string, string> = {
         ai_provider: provider,
-        ai_base_url: baseUrl,
-        ai_model: model,
+        ai_base_url: isCli ? "" : baseUrl,
+        ai_model: isCli ? model || "sonnet" : model,
       };
-      if (apiKey.trim()) payload.ai_api_key = apiKey.trim();
+      if (isCli) payload.ai_api_key = "";
+      else if (apiKey.trim()) payload.ai_api_key = apiKey.trim();
       if (provider === "ollama" && !apiKey.trim()) payload.ai_api_key = "local";
       await api("/api/settings", "POST", { settings: payload });
       setApiKey("");
@@ -116,9 +121,9 @@ export default function SettingsPanel({
     try {
       const data = await api("/api/settings/test-ai", "POST", {
         provider,
-        baseUrl,
-        model,
-        apiKey: apiKey.trim() || (provider === "ollama" ? "local" : undefined),
+        baseUrl: isCli ? undefined : baseUrl,
+        model: isCli ? model || "sonnet" : model,
+        apiKey: isCli ? undefined : apiKey.trim() || (provider === "ollama" ? "local" : undefined),
       });
       const result = data as unknown as { ok?: boolean; latencyMs?: number; error?: string; reply?: string };
       if (result.ok) {
@@ -213,14 +218,30 @@ export default function SettingsPanel({
               <Sparkles size={16} className="text-accent" /> AI 모델
             </div>
             <div className="mt-1 text-xs leading-relaxed text-muted">
-              현재: <b className="text-ink">{ai.label}</b>. OpenAI 호환 API(Claude·Gemini·Solar·OpenAI·Venice·Ollama)를 모두 지원합니다.
-              키가 없으면 내장 템플릿 엔진으로도 100점 품질의 초안이 나옵니다.
+              현재: <b className="text-ink">{ai.label}</b>. OpenAI 호환 API(Claude·Gemini·Solar·OpenAI·Venice·Ollama)와
+              <b className="text-ink"> Claude 구독(Code CLI)</b>을 지원합니다. 키·CLI가 없으면 내장 템플릿 엔진으로도 100점 품질의 초안이 나옵니다.
             </div>
           </div>
           <span
-            className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${ai.hasKey ? "bg-[#e2f7f3] text-ok" : "bg-[#fef3e2] text-warn"}`}
+            className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${
+              isCli
+                ? ai.provider === "claude-cli"
+                  ? "bg-[#e2f7f3] text-ok"
+                  : "bg-[#fef3e2] text-warn"
+                : ai.hasKey
+                  ? "bg-[#e2f7f3] text-ok"
+                  : "bg-[#fef3e2] text-warn"
+            }`}
           >
-            {ai.hasKey ? `키 연결됨 ${ai.keyHint}` : "키 미설정 · 템플릿 엔진"}
+            {isCli
+              ? ai.provider === "claude-cli"
+                ? "Claude CLI 연결됨"
+                : claudeCli?.loggedIn
+                  ? "CLI 로그인됨 · 저장 필요"
+                  : "CLI 로그인 필요"
+              : ai.hasKey
+                ? `키 연결됨 ${ai.keyHint}`
+                : "키 미설정 · 템플릿 엔진"}
           </span>
         </div>
 
@@ -240,7 +261,7 @@ export default function SettingsPanel({
             <div>
               <b className="text-ink">③ 무료·로컬</b>
               <br />
-              Ollama (qwen4-hermes 등) — NOVIS CHAT의 로컬 모델 재사용
+              Claude 구독(Code CLI) 로그인 또는 Ollama (qwen4-hermes 등)
             </div>
           </div>
           <div className="mt-2 text-[11.5px] text-[#7a6258]">
@@ -285,26 +306,61 @@ export default function SettingsPanel({
             </select>
           </div>
           <div>
-            <label className="label">모델 이름</label>
-            <input className="input" value={model} onChange={(e) => setModel(e.target.value)} placeholder="예: claude-sonnet-4-5" />
+            <label className="label">모델 {isCli && <span className="font-semibold text-muted">(Claude 구독 모델)</span>}</label>
+            {isCli ? (
+              <select className="input" value={["sonnet", "opus", "haiku"].includes(model) ? model : "sonnet"} onChange={(e) => setModel(e.target.value)}>
+                <option value="sonnet">sonnet — Claude Sonnet (품질·속도 균형, 추천)</option>
+                <option value="opus">opus — Claude Opus (최고 품질, 느림·한도 소모 큼)</option>
+                <option value="haiku">haiku — Claude Haiku (빠름·가벼움)</option>
+              </select>
+            ) : (
+              <input className="input" value={model} onChange={(e) => setModel(e.target.value)} placeholder="예: claude-sonnet-4-5" />
+            )}
           </div>
-          <div>
-            <label className="label">Base URL / 엔드포인트</label>
-            <input className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1" />
-          </div>
-          <div>
-            <label className="label">
-              API 키 {ai.hasKey ? <span className="font-semibold text-ok">(저장됨 {ai.keyHint} · 변경 시에만 입력)</span> : ""}
-            </label>
-            <input
-              type="password"
-              className="input"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={ai.hasKey ? "•••••••• (비워두면 유지)" : "API 키를 입력하세요"}
-            />
-          </div>
+          {!isCli && (
+            <>
+              <div>
+                <label className="label">Base URL / 엔드포인트</label>
+                <input className="input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.openai.com/v1" />
+              </div>
+              <div>
+                <label className="label">
+                  API 키 {ai.hasKey ? <span className="font-semibold text-ok">(저장됨 {ai.keyHint} · 변경 시에만 입력)</span> : ""}
+                </label>
+                <input
+                  type="password"
+                  className="input"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={ai.hasKey ? "•••••••• (비워두면 유지)" : "API 키를 입력하세요"}
+                />
+              </div>
+            </>
+          )}
         </div>
+        {isCli && (
+          <div className="mt-4 rounded-xl border border-line bg-surface2/60 p-4 text-[12px] leading-relaxed">
+            <div className="text-[12px] font-extrabold">Claude Code CLI 상태 (API 키 불필요)</div>
+            <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+              <div>
+                <span className="text-muted">CLI 설치: </span>
+                <b className={claudeCli?.installed ? "text-ok" : "text-danger"}>
+                  {claudeCli?.installed ? `됨${claudeCli.version ? ` (${claudeCli.version})` : ""}` : "안 됨"}
+                </b>
+              </div>
+              <div>
+                <span className="text-muted">구독 로그인: </span>
+                <b className={claudeCli?.loggedIn ? "text-ok" : "text-warn"}>
+                  {claudeCli?.loggedIn ? `됨${claudeCli.plan ? ` (${claudeCli.plan})` : ""}` : "로그인 필요"}
+                </b>
+              </div>
+            </div>
+            <div className="mt-2 text-muted">
+              Claude Pro/Max 구독은 API 키와 별개입니다. 이 컴퓨터의 터미널에서 <code className="rounded bg-surface px-1 py-0.5 text-[11px]">claude auth login</code>을 한 번 실행해 로그인한 뒤
+              <b className="text-ink"> 연결 테스트</b>를 누르면 실제 호출로 확인합니다. Anthropic API 종량제 결제는 들지 않고 구독 한도를 사용합니다.
+            </div>
+          </div>
+        )}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button type="button" className="btn btn-primary" onClick={saveAi} disabled={!!aiBusy}>
             {aiBusy === "save" ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} AI 설정 저장
