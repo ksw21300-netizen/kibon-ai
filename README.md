@@ -31,7 +31,7 @@ ChatGPT처럼 쓰지만 대화는 내 컴퓨터의 SQLite(`data/chat.db`)에만 
 - **비교 모드** (두 모델에 같은 질문을 동시에 · 이미지 인식은 모델별로 적용)
 - **Claude 구독 연동**: 컴퓨터에 설치·로그인된 **Claude Code CLI**의 Claude Pro/Max 구독을 그대로 사용합니다. 모델 선택의 `Claude 구독 (Claude Code)` 그룹에서 Claude Sonnet·Opus·Haiku를 고르면 스트리밍, 사고 과정, 이미지 인식, 도구(사진 보정 포함), 제목 자동 생성까지 모두 구독으로 동작합니다 (API 키 불필요, `claude auth login` 필요)
 - **ChatGPT Codex 연동**: 컴퓨터에 설치·로그인된 **Codex CLI**(`codex login`)의 ChatGPT 계정을 그대로 사용합니다. 모델 선택의 `ChatGPT Codex (Codex CLI)` 그룹에서 Codex GPT 모델을 고르면 스트리밍, 사고 과정, 이미지 인식, 도구(사진 보정 포함), 제목 자동 생성까지 ChatGPT 계정으로 동작합니다 (API 키 불필요, `codex login status`로 확인)
-- **Hermes Agent 연동 (A안)**: 이 컴퓨터의 **Hermes Agent CLI** 활성 프로필을 그대로 사용합니다. 모델 선택의 `Hermes Agent (로컬 에이전트)` 그룹에서 **Hermes Agent**를 고르면 Slack에서 지시하듯 작업을 보내고, Hermes의 SOUL·스킬·메모리·터미널/브라우저/웹 도구가 실행한 과정(도구 배지)과 스트리밍 결과를 이 대화로 받습니다. 대화는 Hermes 세션과 이어지고(`--resume`), 수정·다시 생성·모델 전환 시 전체 대화로 새 Hermes 세션을 시작합니다. Hermes가 자체적으로 쓰는 모델/프로바이더/구독을 그대로 따르므로 Kibon의 API 키는 필요 없습니다 (`hermes status`로 확인)
+- **Hermes Agent 연동 (A안)**: 이 컴퓨터의 **Hermes Agent CLI** 활성 프로필을 그대로 사용합니다. 모델 선택의 `Hermes Agent (로컬 에이전트)` 그룹에서 **Hermes Agent**를 고르면 Slack에서 지시하듯 작업을 보내고, Hermes의 SOUL·스킬·메모리·터미널/브라우저/웹 도구가 실행한 과정(도구 배지)과 스트리밍 결과를 이 대화로 받습니다. 대화는 Hermes 세션과 이어지고(`--resume`), 수정·다시 생성·모델 전환 시 전체 대화로 새 Hermes 세션을 시작합니다. Hermes가 자체적으로 쓰는 모델/프로바이더/구독을 그대로 따르므로 NOVIS CHAT의 API 키는 필요 없습니다 (`hermes status`로 확인)
 - **모델 관리** (Ollama 모델 받기 진행률 · 삭제) · 컨텍스트/토큰/keep_alive 설정
 - **토큰·속도(tok/s) 표시**, 테마(시스템/밝게/어둡게), 모바일 레이아웃
 - 프리셋: Ollama, MLX, DeepSeek, Qwen
@@ -63,6 +63,10 @@ npm run typecheck && npm run lint
 
 ## 문서
 
-자세한 사용법·설정·폴더 구조·문제 해결은 [설명서.md](설명서.md)를 보세요.
+- **Markdown 설명서**: [설명서.md](설명서.md)
+- **PDF 설명서 (첨부본)**: [docs/NOVIS-CHAT-사용설명서.pdf](docs/NOVIS-CHAT-사용설명서.pdf)
+- 자세한 사용법·설정·폴더 구조·문제 해결은 [설명서.md](설명서.md)를 보세요.
 
 ![첫 화면](docs/images/home.png)
+
+![파일 미리보기 패널](docs/images/file-panel.png)
