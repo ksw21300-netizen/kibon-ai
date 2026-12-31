@@ -14,7 +14,7 @@ export default defineConfig({
     headless: true,
   },
   webServer: {
-    command: "npm run start -- -p 3100",
+    command: "KIBON_DISABLE_LOOP_SCHEDULER=1 npm run start -- -p 3100",
     url: "http://localhost:3100",
     reuseExistingServer: true,
     timeout: 120_000,

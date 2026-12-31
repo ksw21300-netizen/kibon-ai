@@ -8,6 +8,13 @@
       "when": 1798688412251,
       "tag": "0000_powerful_venom",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798699659710,
+      "tag": "0001_mcp_plugins_skills_loops",
+      "breakpoints": true
     }
   ]
 }

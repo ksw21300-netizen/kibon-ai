@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSettings } from "@/lib/store";
+import { useSkills } from "@/lib/skill-store";
 import { DEFAULT_VISION_HELPER_MODEL, type ChatMessage, type ModelInfo, type SessionInfo, type Settings } from "@/lib/types";
 import Composer from "./Composer";
 import MessageList, { type StreamView, type UiMessage } from "./MessageList";
@@ -66,6 +67,7 @@ export default function ChatApp() {
   const imageEndpoint = useSettings((s) => s.imageEndpoint);
   const imageModel = useSettings((s) => s.imageModel);
   const updateSettings = useSettings((s) => s.update);
+  const selectedSkills = useSkills((s) => s.selected);
 
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
@@ -334,6 +336,7 @@ export default function ChatApp() {
           imageModel,
           fromMessageId: opts.fromMessageId ?? null,
           editMessage: opts.editMessage ?? false,
+          skillIds: selectedSkills.map((s) => s.id),
         }),
         signal: controller.signal,
       });
@@ -704,6 +707,9 @@ export default function ChatApp() {
           onStop={stop}
           streaming={streaming}
           disabled={!model}
+          modelSource={modelSource}
+          onOpenSession={(id) => void openSession(id)}
+          onLoopsChanged={() => void loadSessions()}
         />
       </main>
 

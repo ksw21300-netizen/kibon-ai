@@ -22,7 +22,10 @@ import {
   type ToolTrace,
   type Usage,
 } from "@/lib/types";
-import { TOOL_DEFINITIONS, runTool } from "@/lib/tools";
+import { getAppToolDefinitions, runAppTool } from "@/lib/app-tools";
+import { buildSkillsPrompt, loadSkills } from "@/lib/skills";
+import { rememberAppOrigin } from "@/lib/app-origin";
+import { TOOL_DEFINITIONS } from "@/lib/tools";
 import { DEFAULT_BASE_URL, DEFAULT_SYSTEM } from "@/lib/types";
 
 const UPLOADS_DIR = path.join(process.cwd(), "data", "uploads");
@@ -61,6 +64,8 @@ type ChatBody = {
   visionModels?: string[];
   /** Local vision model that describes attached images for text-only models (Ollama only). */
   visionHelperModel?: string;
+  /** Active SKILL.md ids to inject into the system prompt. */
+  skillIds?: string[];
   imageBackend?: "filter" | "local";
   imageEndpoint?: string;
   imageModel?: string;
@@ -68,9 +73,10 @@ type ChatBody = {
   editMessage?: boolean;
 };
 
-const toolDefs: ChatCompletionTool[] = TOOL_DEFINITIONS as unknown as ChatCompletionTool[];
+const builtinToolDefs: ChatCompletionTool[] = TOOL_DEFINITIONS as unknown as ChatCompletionTool[];
 
 export async function POST(request: Request) {
+  rememberAppOrigin(request);
   let body: ChatBody;
   try {
     body = (await request.json()) as ChatBody;
@@ -175,10 +181,23 @@ export async function POST(request: Request) {
     .where(eq(schema.sessions.id, sessionId))
     .run();
 
-  // ---- system prompt: style + knowledge ----
+  // ---- system prompt: style + active skills + knowledge ----
   const styleHint = RESPONSE_STYLES.find((s) => s.id === responseStyle)?.hint ?? "";
   let systemPrompt = system.trim();
   if (styleHint) systemPrompt = systemPrompt ? `${systemPrompt}\n\n${styleHint}` : styleHint;
+
+  const skillIds = Array.isArray(body.skillIds)
+    ? body.skillIds.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+    : [];
+  if (skillIds.length > 0) {
+    try {
+      const selectedSkills = loadSkills(skillIds);
+      const skillPrompt = buildSkillsPrompt(selectedSkills);
+      if (skillPrompt) systemPrompt = systemPrompt ? `${systemPrompt}\n\n${skillPrompt}` : skillPrompt;
+    } catch {
+      // Missing/unreadable skill files should not block chat.
+    }
+  }
 
   let sources: MessageMeta["sources"] = [];
   let notice: string | null = null;
@@ -248,6 +267,18 @@ export async function POST(request: Request) {
       const client = new OpenAI({ baseURL: baseUrl, apiKey: apiKey || "ollama", maxRetries: 1 });
       const appUrl = process.env.KIBON_APP_URL || new URL(request.url).origin;
 
+      let toolDefs: ChatCompletionTool[] = builtinToolDefs;
+      const anyModelTools = modelList.some(
+        (m) => toolsEnabled && (!toolsModels || toolsModels.includes(m)),
+      );
+      if (anyModelTools) {
+        try {
+          toolDefs = (await getAppToolDefinitions()) as unknown as ChatCompletionTool[];
+        } catch {
+          toolDefs = builtinToolDefs;
+        }
+      }
+
       const tasks = modelList.map((m, streamIndex) => {
         const modelToolsEnabled = toolsEnabled && (!toolsModels || toolsModels.includes(m));
         const args: RunArgs = {
@@ -276,6 +307,7 @@ export async function POST(request: Request) {
           sources,
           trimmed,
           appUrl,
+          toolDefs,
         };
         if (isClaudeSubscriptionModel(m)) return runClaudeModel(args);
         if (isCodexSubscriptionModel(m)) return runCodexModel(args);
@@ -328,6 +360,7 @@ type RunArgs = {
   sources: NonNullable<MessageMeta["sources"]>;
   trimmed: number;
   appUrl: string;
+  toolDefs: ChatCompletionTool[];
 };
 
 async function runModel(args: RunArgs): Promise<void> {
@@ -381,7 +414,7 @@ async function runModel(args: RunArgs): Promise<void> {
         stream_options: { include_usage: true },
       };
       if (args.maxTokens > 0) requestBody.max_tokens = args.maxTokens;
-      if (useTools) requestBody.tools = toolDefs;
+      if (useTools) requestBody.tools = args.toolDefs;
       if (args.ollama && args.keepAlive) requestBody.keep_alive = args.keepAlive;
 
       const completion = await client.chat.completions.create(
@@ -464,7 +497,7 @@ async function runModel(args: RunArgs): Promise<void> {
           });
           continue;
         }
-        const run = await runTool(call.name, call.arguments, {
+        const run = await runAppTool(call.name, call.arguments, {
           root: process.cwd(),
           uploadsDir: UPLOADS_DIR,
           imageBackend: args.imageBackend,

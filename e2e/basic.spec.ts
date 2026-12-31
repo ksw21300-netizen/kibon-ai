@@ -45,3 +45,21 @@ test("model list loads from the local Ollama server", async ({ page }) => {
     .poll(async () => select.locator("option").count(), { timeout: 20_000 })
     .toBeGreaterThan(0);
 });
+
+test("composer plugins, skills and loops panels open and close", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "플러그인", exact: true }).click();
+  await expect(page.getByText("로컬 MCP 서버 추가")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("로컬 MCP 서버 추가")).toBeHidden();
+
+  await page.getByRole("button", { name: "스킬", exact: true }).click();
+  await expect(page.getByPlaceholder("스킬 검색…")).toBeVisible();
+  await page.getByRole("button", { name: "패널 닫기" }).click();
+  await expect(page.getByPlaceholder("스킬 검색…")).toBeHidden();
+
+  await page.getByRole("button", { name: "루프", exact: true }).click();
+  await expect(page.getByText("새 루프 만들기")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("새 루프 만들기")).toBeHidden();
+});

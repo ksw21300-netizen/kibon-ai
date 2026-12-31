@@ -1,12 +1,13 @@
 import path from "node:path";
-import { TOOL_DEFINITIONS, runTool } from "@/lib/tools";
+import { getAppToolDefinitions, runAppTool } from "@/lib/app-tools";
 
 const UPLOADS_DIR = path.join(process.cwd(), "data", "uploads");
 
 /** MCP-style tool descriptors for the local Claude Code bridge. */
 export async function GET() {
+  const defs = await getAppToolDefinitions();
   return Response.json({
-    tools: TOOL_DEFINITIONS.map((t) => ({
+    tools: defs.map((t) => ({
       name: t.function.name,
       description: t.function.description,
       inputSchema: t.function.parameters,
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
   const name = String(body.name ?? "").trim();
   if (!name) return Response.json({ error: "도구 이름이 없습니다." }, { status: 400 });
 
-  const result = await runTool(name, body.args ?? {}, {
+  const result = await runAppTool(name, body.args ?? {}, {
     root: process.cwd(),
     uploadsDir: UPLOADS_DIR,
     imageBackend: body.imageBackend === "local" ? "local" : "filter",

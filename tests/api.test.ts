@@ -739,6 +739,55 @@ process.stdin.on("end", () => {
   });
 });
 
+describe("POST /api/chat skill injection", () => {
+  it("injects selected skill instructions into the system prompt only when requested", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kibon-chat-skill-"));
+    fs.mkdirSync(path.join(dir, "qa-skill"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "qa-skill", "SKILL.md"),
+      "---\nname: Kibon API Skill\ndescription: API 테스트 스킬\n---\n항상 마지막 줄에 [스킬 적용]을 붙이세요.",
+    );
+    const prev = process.env.KIBON_SKILLS_DIRS;
+    process.env.KIBON_SKILLS_DIRS = dir;
+    try {
+      const { listSkills } = await import("@/lib/skills");
+      const skill = listSkills().find((s) => s.name === "Kibon API Skill");
+      expect(skill).toBeTruthy();
+      chatHandler = (body, _rec, res) => {
+        sse(res, [
+          chunk(body.model, { content: "ok" }),
+          chunk(body.model, {}, "stop"),
+        ]);
+      };
+      requests = [];
+      const result = await postChat({
+        model: "skill-model",
+        system: "기본 시스템",
+        skillIds: [skill!.id],
+        messages: [{ role: "user", content: "안녕" }],
+      });
+      expect(result.errors.length).toBe(0);
+      const sys = requests[0].body.messages.find((m: any) => m.role === "system");
+      expect(sys.content).toContain("기본 시스템");
+      expect(sys.content).toContain("Kibon API Skill");
+      expect(sys.content).toContain("[스킬 적용]");
+
+      requests = [];
+      await postChat({
+        model: "skill-model",
+        system: "기본 시스템",
+        messages: [{ role: "user", content: "안녕" }],
+      });
+      const plainSys = requests[0].body.messages.find((m: any) => m.role === "system");
+      expect(plainSys.content).not.toContain("[스킬 적용]");
+    } finally {
+      if (prev === undefined) delete process.env.KIBON_SKILLS_DIRS;
+      else process.env.KIBON_SKILLS_DIRS = prev;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("sessions API", () => {
   it("creates, lists, reads, renames and deletes a session", async () => {
     const created = await sessionsRoute.POST(

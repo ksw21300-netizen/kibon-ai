@@ -15,6 +15,9 @@ ChatGPT처럼 쓰지만 대화는 내 컴퓨터의 SQLite(`data/chat.db`)에만 
 - **지식창고(RAG)**: `knowledge/` 폴더 색인 → 관련 내용 인용, 출처 표시 (OpenAI 호환 임베딩: Ollama·Qwen/DashScope 등)
 - **대화 검색(⌘K)** · 제목 자동 생성 · 이름 변경
 - **프롬프트 라이브러리** (빠른 작업 + 내 저장 프롬프트)
+- **플러그인 (로컬 MCP)**: 입력창의 **플러그인** 버튼에서 로컬 stdio MCP 서버를 추가·켜기·끄기·삭제합니다. 켠 서버의 도구가 모든 모델의 도구 목록에 자동으로 추가됩니다 (`<플러그인>__<도구>` 이름)
+- **스킬 (SKILL.md)**: 입력창의 **스킬** 버튼에서 프로젝트 `skills/`·`~/.agents/skills`·`~/.claude/skills`·`~/.codex/skills`·Cloudroom 전역 스킬을 찾아 켭니다. 선택한 스킬 지침이 다음 메시지부터 모든 모델의 시스템 프롬프트에 들어갑니다
+- **루프 (예약 자동 실행)**: 입력창의 **루프** 버튼에서 "N분마다" 또는 "매일 HH:MM(한국 시간)"으로 프롬프트를 예약합니다. **지금 실행**도 가능하고, 결과는 `루프: 이름` 대화로 저장됩니다. 자동 실행은 Kibon Chat 서버가 켜져 있는 동안 동작합니다
 - **비교 모드** (두 모델에 같은 질문을 동시에 · 이미지 인식은 모델별로 적용)
 - **Claude 구독 연동**: 컴퓨터에 설치·로그인된 **Claude Code CLI**의 Claude Pro/Max 구독을 그대로 사용합니다. 모델 선택의 `Claude 구독 (Claude Code)` 그룹에서 Claude Sonnet·Opus·Haiku를 고르면 스트리밍, 사고 과정, 이미지 인식, 도구(사진 보정 포함), 제목 자동 생성까지 모두 구독으로 동작합니다 (API 키 불필요, `claude auth login` 필요)
 - **ChatGPT Codex 연동**: 컴퓨터에 설치·로그인된 **Codex CLI**(`codex login`)의 ChatGPT 계정을 그대로 사용합니다. 모델 선택의 `ChatGPT Codex (Codex CLI)` 그룹에서 Codex GPT 모델을 고르면 스트리밍, 사고 과정, 이미지 인식, 도구(사진 보정 포함), 제목 자동 생성까지 ChatGPT 계정으로 동작합니다 (API 키 불필요, `codex login status`로 확인)

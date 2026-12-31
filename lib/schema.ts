@@ -33,3 +33,57 @@ export const chunks = sqliteTable("chunks", {
   model: text("model").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
+
+export const plugins = sqliteTable("plugins", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull(),
+  command: text("command").notNull(),
+  /** JSON array of command arguments. */
+  args: text("args").notNull().default("[]"),
+  /** JSON object of extra environment variables. */
+  env: text("env").notNull().default("{}"),
+  enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+export const loops = sqliteTable(
+  "loops",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    prompt: text("prompt").notNull(),
+    /** "interval" (minutes in scheduleValue) or "daily" (HH:MM KST in scheduleValue). */
+    scheduleKind: text("schedule_kind", { enum: ["interval", "daily"] }).notNull(),
+    scheduleValue: text("schedule_value").notNull(),
+    model: text("model").notNull(),
+    /** JSON snapshot of the chat settings used for each run. */
+    config: text("config").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    nextRunAt: integer("next_run_at", { mode: "timestamp_ms" }),
+    lastRunAt: integer("last_run_at", { mode: "timestamp_ms" }),
+    lastStatus: text("last_status"),
+    lastError: text("last_error"),
+    lastSessionId: text("last_session_id"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("idx_loops_next").on(table.enabled, table.nextRunAt)],
+);
+
+export const loopRuns = sqliteTable(
+  "loop_runs",
+  {
+    id: text("id").primaryKey(),
+    loopId: text("loop_id")
+      .notNull()
+      .references(() => loops.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["running", "done", "error"] }).notNull(),
+    sessionId: text("session_id"),
+    error: text("error"),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [index("idx_loop_runs_loop").on(table.loopId, table.startedAt)],
+);

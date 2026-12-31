@@ -2,7 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePrompts } from "@/lib/prompt-store";
-import { BookmarkIcon, PaperclipIcon, SendIcon, StopIcon, TrashIcon, XIcon } from "./icons";
+import { useSkills } from "@/lib/skill-store";
+import LoopPanel from "./LoopPanel";
+import PluginPanel from "./PluginPanel";
+import SkillPanel from "./SkillPanel";
+import {
+  BookmarkIcon,
+  LoopIcon,
+  PaperclipIcon,
+  PluginIcon,
+  SendIcon,
+  SkillIcon,
+  StopIcon,
+  TrashIcon,
+  XIcon,
+} from "./icons";
 
 type Attachment = {
   id: string;
@@ -18,7 +32,12 @@ type Props = {
   onStop: () => void;
   streaming: boolean;
   disabled: boolean;
+  modelSource?: string | null;
+  onOpenSession?: (id: string) => void;
+  onLoopsChanged?: () => void;
 };
+
+type PanelKind = "prompts" | "plugins" | "skills" | "loops";
 
 const QUICK_ACTIONS: { label: string; build: (text: string) => string }[] = [
   { label: "영어로 번역", build: (t) => `다음 내용을 자연스러운 영어로 번역해줘:\n\n${t}` },
@@ -36,18 +55,29 @@ function buildContent(text: string, attachments: Attachment[]): string {
   return parts.join("\n\n");
 }
 
-export default function Composer({ onSend, onQuickSend, onStop, streaming, disabled }: Props) {
+export default function Composer({
+  onSend,
+  onQuickSend,
+  onStop,
+  streaming,
+  disabled,
+  modelSource,
+  onOpenSession,
+  onLoopsChanged,
+}: Props) {
   const [value, setValue] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [promptOpen, setPromptOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState<PanelKind | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const prompts = usePrompts((s) => s.prompts);
   const addPrompt = usePrompts((s) => s.add);
   const removePrompt = usePrompts((s) => s.remove);
+  const selectedSkills = useSkills((s) => s.selected);
+  const removeSkill = useSkills((s) => s.remove);
 
   useEffect(() => {
     const el = ref.current;
@@ -59,6 +89,15 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
   useEffect(() => {
     if (!streaming) ref.current?.focus();
   }, [streaming]);
+
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPanelOpen(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [panelOpen]);
 
   const uploadFiles = async (files: FileList | File[]) => {
     setUploadError(null);
@@ -102,7 +141,7 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
     setValue("");
     setAttachments([]);
     setUploadError(null);
-    setPromptOpen(false);
+    setPanelOpen(null);
   };
 
   const runQuickAction = (build: (t: string) => string) => {
@@ -110,7 +149,7 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
     if (!text) return;
     onQuickSend(build(text));
     setValue("");
-    setPromptOpen(false);
+    setPanelOpen(null);
   };
 
   return (
@@ -137,75 +176,102 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
               : "border-line/80 focus-within:border-accent/35 focus-within:ring-[3px] focus-within:ring-accent/[0.08]"
           }`}
         >
-          {/* prompt library popover */}
-          {promptOpen ? (
+          {/* composer panels: prompts / plugins / skills / loops */}
+          {panelOpen ? (
             <>
               <button
                 type="button"
-                aria-label="프롬프트 창 닫기"
+                aria-label="패널 닫기"
                 className="fixed inset-0 z-10 cursor-default"
-                onClick={() => setPromptOpen(false)}
+                onClick={() => setPanelOpen(null)}
               />
-              <div className="fade-up absolute bottom-full left-0 z-20 mb-3 w-[min(23rem,calc(100vw-2rem))] rounded-2xl border border-line/80 bg-surface/95 p-3.5 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.35)] backdrop-blur-xl">
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">빠른 작업</p>
-                <div className="mb-3 flex flex-wrap gap-1.5">
-                  {QUICK_ACTIONS.map((a) => (
-                    <button
-                      key={a.label}
-                      type="button"
-                      disabled={!value.trim()}
-                      title={value.trim() ? "입력창의 내용으로 실행" : "입력창에 내용을 먼저 입력하세요"}
-                      onClick={() => runQuickAction(a.build)}
-                      className="rounded-lg border border-line/80 bg-surface px-2.5 py-1 text-xs transition-colors hover:border-ink/20 hover:bg-surface-2 disabled:opacity-40"
-                    >
-                      {a.label}
-                    </button>
-                  ))}
-                </div>
+              <div
+                className={`fade-up absolute bottom-full left-0 z-20 mb-3 rounded-2xl border border-line/80 bg-surface/95 p-3.5 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.35)] backdrop-blur-xl ${
+                  panelOpen === "prompts"
+                    ? "w-[min(23rem,calc(100vw-2rem))]"
+                    : panelOpen === "plugins"
+                      ? "w-[min(28rem,calc(100vw-2rem))]"
+                      : panelOpen === "skills"
+                        ? "w-[min(27rem,calc(100vw-2rem))]"
+                        : "w-[min(29rem,calc(100vw-2rem))]"
+                } ${panelOpen === "prompts" ? "" : "max-h-[min(72vh,36rem)] overflow-y-auto"}`}
+              >
+                {panelOpen === "prompts" ? (
+                  <>
+                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">빠른 작업</p>
+                    <div className="mb-3 flex flex-wrap gap-1.5">
+                      {QUICK_ACTIONS.map((a) => (
+                        <button
+                          key={a.label}
+                          type="button"
+                          disabled={!value.trim()}
+                          title={value.trim() ? "입력창의 내용으로 실행" : "입력창에 내용을 먼저 입력하세요"}
+                          onClick={() => runQuickAction(a.build)}
+                          className="rounded-lg border border-line/80 bg-surface px-2.5 py-1 text-xs transition-colors hover:border-ink/20 hover:bg-surface-2 disabled:opacity-40"
+                        >
+                          {a.label}
+                        </button>
+                      ))}
+                    </div>
 
-                <div className="mb-2 flex items-center justify-between">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">저장한 프롬프트</p>
-                  <button
-                    type="button"
-                    disabled={!value.trim()}
-                    onClick={() => addPrompt(value)}
-                    className="rounded-md px-1.5 py-0.5 text-[11px] text-accent transition-colors hover:bg-surface-2 disabled:opacity-40"
-                  >
-                    + 현재 입력 저장
-                  </button>
-                </div>
-                {prompts.length === 0 ? (
-                  <p className="px-1 py-2 text-xs text-muted">
-                    자주 쓰는 문장을 입력창에 쓰고 &quot;현재 입력 저장&quot;을 누르면 여기에 쌓입니다.
-                  </p>
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">저장한 프롬프트</p>
+                      <button
+                        type="button"
+                        disabled={!value.trim()}
+                        onClick={() => addPrompt(value)}
+                        className="rounded-md px-1.5 py-0.5 text-[11px] text-accent transition-colors hover:bg-surface-2 disabled:opacity-40"
+                      >
+                        + 현재 입력 저장
+                      </button>
+                    </div>
+                    {prompts.length === 0 ? (
+                      <p className="px-1 py-2 text-xs text-muted">
+                        자주 쓰는 문장을 입력창에 쓰고 &quot;현재 입력 저장&quot;을 누르면 여기에 쌓입니다.
+                      </p>
+                    ) : (
+                      <ul className="max-h-48 space-y-0.5 overflow-y-auto">
+                        {prompts.map((p) => (
+                          <li key={p.id} className="group flex items-center gap-1">
+                            <button
+                              type="button"
+                              title={p.text}
+                              onClick={() => {
+                                setValue(p.text);
+                                setPanelOpen(null);
+                                ref.current?.focus();
+                              }}
+                              className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface-2"
+                            >
+                              {p.title}
+                            </button>
+                            <button
+                              type="button"
+                              title="프롬프트 삭제"
+                              aria-label="프롬프트 삭제"
+                              onClick={() => removePrompt(p.id)}
+                              className="rounded-md p-1 text-muted opacity-0 transition-all hover:bg-surface-2 hover:text-danger group-hover:opacity-100"
+                            >
+                              <TrashIcon className="h-3 w-3" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                ) : panelOpen === "plugins" ? (
+                  <PluginPanel />
+                ) : panelOpen === "skills" ? (
+                  <SkillPanel />
                 ) : (
-                  <ul className="max-h-48 space-y-0.5 overflow-y-auto">
-                    {prompts.map((p) => (
-                      <li key={p.id} className="group flex items-center gap-1">
-                        <button
-                          type="button"
-                          title={p.text}
-                          onClick={() => {
-                            setValue(p.text);
-                            setPromptOpen(false);
-                            ref.current?.focus();
-                          }}
-                          className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface-2"
-                        >
-                          {p.title}
-                        </button>
-                        <button
-                          type="button"
-                          title="프롬프트 삭제"
-                          aria-label="프롬프트 삭제"
-                          onClick={() => removePrompt(p.id)}
-                          className="rounded-md p-1 text-muted opacity-0 transition-all hover:bg-surface-2 hover:text-danger group-hover:opacity-100"
-                        >
-                          <TrashIcon className="h-3 w-3" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  <LoopPanel
+                    modelSource={modelSource}
+                    onLoopsChanged={onLoopsChanged}
+                    onOpenSession={(id) => {
+                      setPanelOpen(null);
+                      onOpenSession?.(id);
+                    }}
+                  />
                 )}
               </div>
             </>
@@ -241,6 +307,28 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
           ) : null}
           {uploading > 0 ? <p className="px-2 pb-1 text-[11px] text-muted">파일 읽는 중…</p> : null}
           {uploadError ? <p className="px-2 pb-1 text-[11px] text-danger">{uploadError}</p> : null}
+          {selectedSkills.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5 px-1.5 pb-1.5 pt-0.5">
+              {selectedSkills.map((skill) => (
+                <span
+                  key={skill.id}
+                  className="inline-flex max-w-[220px] items-center gap-1.5 rounded-xl border border-accent/30 bg-accent/[0.07] px-2.5 py-1 text-[11px]"
+                >
+                  <SkillIcon className="h-3 w-3 shrink-0 text-accent" />
+                  <span className="truncate">{skill.name}</span>
+                  <button
+                    type="button"
+                    title="스킬 해제"
+                    aria-label={`${skill.name} 스킬 해제`}
+                    onClick={() => removeSkill(skill.id)}
+                    className="text-muted hover:text-ink"
+                  >
+                    <XIcon className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
 
           <textarea
             ref={ref}
@@ -258,7 +346,7 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
           />
 
           <div className="flex items-center justify-between px-1 pt-0.5">
-            <div className="flex items-center gap-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-0.5">
               <input
                 ref={fileRef}
                 type="file"
@@ -282,11 +370,58 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
                 type="button"
                 title="프롬프트 라이브러리"
                 aria-label="프롬프트 라이브러리"
-                onClick={() => setPromptOpen((o) => !o)}
-                className="flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                aria-pressed={panelOpen === "prompts"}
+                onClick={() => setPanelOpen((o) => (o === "prompts" ? null : "prompts"))}
+                className={`flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs transition-colors hover:bg-surface-2 hover:text-ink ${
+                  panelOpen === "prompts" ? "bg-surface-2 text-ink" : "text-muted"
+                }`}
               >
                 <BookmarkIcon className="h-3.5 w-3.5" />
                 프롬프트
+              </button>
+              <button
+                type="button"
+                title="로컬 MCP 플러그인"
+                aria-label="플러그인"
+                aria-pressed={panelOpen === "plugins"}
+                onClick={() => setPanelOpen((o) => (o === "plugins" ? null : "plugins"))}
+                className={`flex h-8 items-center gap-1.5 rounded-xl px-2 text-[11px] transition-colors hover:bg-surface-2 hover:text-ink ${
+                  panelOpen === "plugins" ? "bg-surface-2 text-ink" : "text-muted"
+                }`}
+              >
+                <PluginIcon className="h-3.5 w-3.5" />
+                플러그인
+              </button>
+              <button
+                type="button"
+                title="스킬 (SKILL.md)"
+                aria-label="스킬"
+                aria-pressed={panelOpen === "skills"}
+                onClick={() => setPanelOpen((o) => (o === "skills" ? null : "skills"))}
+                className={`flex h-8 items-center gap-1.5 rounded-xl px-2 text-[11px] transition-colors hover:bg-surface-2 hover:text-ink ${
+                  panelOpen === "skills" ? "bg-surface-2 text-ink" : "text-muted"
+                }`}
+              >
+                <SkillIcon className="h-3.5 w-3.5" />
+                스킬
+                {selectedSkills.length > 0 ? (
+                  <span className="rounded-full bg-accent/15 px-1.5 text-[10px] font-medium text-accent">
+                    {selectedSkills.length}
+                  </span>
+                ) : null}
+              </button>
+              <button
+                type="button"
+                title="자동 실행 루프"
+                aria-label="루프"
+                aria-pressed={panelOpen === "loops"}
+                onClick={() => setPanelOpen((o) => (o === "loops" ? null : "loops"))}
+                className={`flex h-8 items-center gap-1.5 rounded-xl px-2 text-[11px] transition-colors hover:bg-surface-2 hover:text-ink ${
+                  panelOpen === "loops" ? "bg-surface-2 text-ink" : "text-muted"
+                }`}
+              >
+                <LoopIcon className="h-3.5 w-3.5" />
+                루프
               </button>
             </div>
 
