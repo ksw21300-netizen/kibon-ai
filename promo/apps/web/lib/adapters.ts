@@ -175,6 +175,10 @@ export function naverProfileDir(): string {
   return path.join(BROWSER_DIR, "naver");
 }
 
+export function naverStateFile(): string {
+  return path.join(BROWSER_DIR, "naver-state.json");
+}
+
 function naverHeadless(): boolean {
   if (process.env.NAVER_HEADLESS === "1") return true;
   if (process.env.NAVER_HEADLESS === "0") return false;
@@ -192,6 +196,24 @@ async function launchNaverBrowser(headless = naverHeadless()) {
     timezoneId: "Asia/Seoul",
     args: ["--no-sandbox", "--disable-blink-features=AutomationControlled"],
   });
+  // 네이버 NID_AUT/NID_SES 는 세션 쿠키라 브라우저 종료 후 프로필만으로는 유지되지 않는다.
+  // 로그인 시 저장해 둔 storageState 쿠키를 매 실행마다 주입한다.
+  try {
+    const stateFile = naverStateFile();
+    if (fs.existsSync(stateFile)) {
+      const state = JSON.parse(fs.readFileSync(stateFile, "utf8")) as { cookies?: unknown[] };
+      if (Array.isArray(state.cookies) && state.cookies.length) {
+        await context.addCookies(state.cookies as Parameters<typeof context.addCookies>[0]);
+      }
+    }
+  } catch {
+    /* 저장된 세션이 깨져 있으면 로그인 페이지로 이동해 실패 처리 */
+  }
+  try {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://blog.naver.com" });
+  } catch {
+    /* 클립보드 권한이 없으면 줄 단위 입력으로 폴백 */
+  }
   return context;
 }
 
@@ -237,6 +259,91 @@ async function typeInto(
     }
   }
   return false;
+}
+
+async function clickVisibleButton(
+  scope: import("playwright-core").Page | import("playwright-core").Frame | import("playwright-core").Locator,
+  selector: string,
+  exactTexts: string[],
+): Promise<boolean> {
+  const preferred = scope.locator(selector).first();
+  if ((await preferred.count().catch(() => 0)) > 0 && (await preferred.isVisible().catch(() => false))) {
+    await preferred
+      .click({ timeout: 4000, noWaitAfter: true })
+      .catch(async () => {
+        await preferred.evaluate((el) => (el as HTMLElement).click()).catch(() => undefined);
+      });
+    return true;
+  }
+  const buttons = scope.locator("button, a");
+  const count = await buttons.count().catch(() => 0);
+  for (let i = 0; i < count; i++) {
+    const b = buttons.nth(i);
+    const text = (await b.innerText().catch(() => "")).trim();
+    if (exactTexts.includes(text) && (await b.isVisible().catch(() => false))) {
+      await b
+        .click({ timeout: 4000, noWaitAfter: true })
+        .catch(async () => {
+          await b.evaluate((el) => (el as HTMLElement).click()).catch(() => undefined);
+        });
+      return true;
+    }
+  }
+  return false;
+}
+
+async function clickNaverBlogPublish(
+  page: import("playwright-core").Page,
+  frame: import("playwright-core").Frame,
+  hashtags: string[],
+): Promise<{ top: boolean; confirm: boolean }> {
+  // 1) 상단 발행 버튼 (SmartEditor One: .publish_btn__..., 구 에디터: 발행/등록)
+  let top = await clickVisibleButton(page, 'button[class*="publish_btn"]', ["발행", "발행하기", "등록"]);
+  if (!top) top = await clickVisibleButton(frame, 'button[class*="publish_btn"]', ["발행", "발행하기", "등록"]);
+  if (!top) top = await clickVisibleButton(page, "button, a", ["발행", "발행하기", "등록"]);
+  if (!top) return { top: false, confirm: false };
+  await page.waitForTimeout(2000);
+
+  // 2) 발행 설정 모달: 태그 입력 (실패해도 발행은 계속)
+  const tagInput = page.locator('input[placeholder*="태그 입력"], input[class*="tag_input"]').first();
+  if ((await tagInput.count().catch(() => 0)) > 0 && (await tagInput.isVisible().catch(() => false))) {
+    for (const h of hashtags.slice(0, 10)) {
+      const tag = h.replace(/^#/, "").trim();
+      if (!tag) continue;
+      try {
+        await tagInput.click({ timeout: 1500 });
+        await page.keyboard.insertText(tag);
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(120);
+      } catch {
+        break;
+      }
+    }
+  }
+
+  // 3) 모달 확인 발행 버튼
+  await page.waitForTimeout(300);
+  const modalConfirm = page.locator('[class*="layer_publish"] button[class*="confirm_btn"]').first();
+  if ((await modalConfirm.count().catch(() => 0)) > 0 && (await modalConfirm.isVisible().catch(() => false))) {
+    await modalConfirm
+      .click({ timeout: 5000, noWaitAfter: true })
+      .catch(async () => {
+        await modalConfirm.evaluate((el) => (el as HTMLElement).click()).catch(() => undefined);
+      });
+    return { top: true, confirm: true };
+  }
+  const confirmByClass = page.locator('button[class*="confirm_btn"]').first();
+  if ((await confirmByClass.count().catch(() => 0)) > 0 && (await confirmByClass.isVisible().catch(() => false))) {
+    await confirmByClass
+      .click({ timeout: 5000, noWaitAfter: true })
+      .catch(async () => {
+        await confirmByClass.evaluate((el) => (el as HTMLElement).click()).catch(() => undefined);
+      });
+    return { top: true, confirm: true };
+  }
+  const modal = page.locator('[class*="layer_publish"]').first();
+  const confirmed = await clickVisibleButton(modal, "button, a", ["발행", "발행하기", "등록"]);
+  return { top: true, confirm: confirmed };
 }
 
 async function clickPublish(page: import("playwright-core").Page, frame: import("playwright-core").Frame | null) {
@@ -293,7 +400,7 @@ function localImagePaths(images: string[]): string[] {
 export async function publishNaverBlog(
   content: ContentItem,
   account: ChannelAccount,
-  asset?: Asset,
+  _asset?: Asset,
 ): Promise<AdapterResult> {
   const blogId = account.config.blog_id?.trim();
   if (!blogId) return { ok: false, error: "네이버 블로그 아이디가 설정되지 않았습니다." };
@@ -302,55 +409,118 @@ export async function publishNaverBlog(
   try {
     context = await launchNaverBrowser();
     page = context.pages()[0] ?? (await context.newPage());
+    const dialogs: string[] = [];
+    page.on("dialog", async (d) => {
+      dialogs.push(d.message());
+      await d.accept().catch(() => undefined);
+    });
     await page.goto(`https://blog.naver.com/PostWriteForm.naver?blogId=${encodeURIComponent(blogId)}`, {
       waitUntil: "domcontentloaded",
       timeout: 45000,
     });
-    await page.waitForTimeout(2000);
+    await page.waitForTimeout(4200);
     if (page.url().includes("nid.naver.com")) {
       return {
         ok: false,
         error: "네이버 로그인이 필요합니다. 설정 → 채널 계정에서 '네이버 로그인 창 열기'로 한 번만 로그인하세요.",
       };
     }
-    const frame = await findEditorFrame(page);
-    if (!frame) {
+    // 작성 중인 임시저장 글이 있으면 "이어서 작성하시겠습니까?" 팝업이 뜬다.
+    // 자동 발행은 항상 새 글을 써야 하므로 "취소"를 눌러 빈 에디터로 시작한다.
+    const draftPrompt = page.locator('button[class*="se-popup-button-cancel"]').first();
+    if ((await draftPrompt.count().catch(() => 0)) > 0 && (await draftPrompt.isVisible().catch(() => false))) {
+      await draftPrompt
+        .click({ timeout: 3000, noWaitAfter: true })
+        .catch(async () => {
+          await draftPrompt.evaluate((el) => (el as HTMLElement).click()).catch(() => undefined);
+        });
+      await page.waitForTimeout(1500);
+    }
+    // SmartEditor One 은 .se-title-text / .se-section-text 의 p 요소에 입력한다.
+    // contenteditable 속성은 숨김 버퍼에만 있어서 findEditorFrame 으로는 찾지 못한다.
+    const frame = page.mainFrame();
+    const titleSel = ".se-documentTitle .se-text-paragraph";
+    const bodySel = ".se-section-text .se-text-paragraph";
+    await frame.locator(titleSel).first().waitFor({ state: "visible", timeout: 15000 }).catch(() => undefined);
+    const editorLoaded =
+      (await frame.locator(titleSel).count().catch(() => 0)) > 0 ||
+      (await frame.locator(bodySel).count().catch(() => 0)) > 0 ||
+      (await frame.locator('[contenteditable="true"]:not([aria-hidden="true"])').count().catch(() => 0)) > 0;
+    if (!editorLoaded) {
       const shot = await saveDebugShot(page, `blog-${content.id}`);
       return { ok: false, error: `네이버 블로그 에디터를 찾지 못했습니다.${shot ? ` 스크린샷: ${shot}` : ""}` };
     }
     const titleOk = await typeInto(
       frame,
       [
-        '.se-documentTitle [contenteditable="true"]',
-        '[data-placeholder*="제목"]',
+        ".se-documentTitle .se-text-paragraph",
         ".se-title-text .se-text-paragraph",
+        '.se-documentTitle [contenteditable="true"]',
         "input[placeholder*='제목']",
       ],
       content.title,
       page,
     );
-    const bodyOk = await typeInto(
-      frame,
-      [
-        '.se-component-content [contenteditable="true"]',
-        '[data-placeholder*="본문"]',
-        '[contenteditable="true"]',
-      ],
-      content.body,
-      page,
-      true,
-    );
-    // 이미지 첨부 (숨겨진 file input이 있으면)
-    const files = localImagePaths(content.images);
-    if (files.length) {
-      try {
-        const fileInput = frame.locator('input[type="file"]').first();
-        if ((await fileInput.count()) > 0) {
-          await fileInput.setInputFiles(files, { timeout: 5000 });
-          await page.waitForTimeout(2500);
+    // 본문은 클립보드 붙여넣기로 한 번에 넣는다. 줄 단위 입력은 이모지(📷)가 포함된 줄에서
+    // 일부 글자가 누락되는 SmartEditor One 버그가 있어서 붙여넣기가 훨씬 안정적이다.
+    const compact = (t: string) => t.replace(/\s+/g, "");
+    const bodySelectors = [
+      ".se-section-text .se-text-paragraph",
+      '.se-component-content [contenteditable="true"]',
+      '[data-placeholder*="본문"]',
+      '[contenteditable="true"]',
+    ];
+    let bodyOk = false;
+    try {
+      const bodyLoc = frame.locator(bodySelectors[0]).first();
+      if ((await bodyLoc.count()) > 0) {
+        await bodyLoc.click({ timeout: 4000 });
+        await page.evaluate(async (text) => {
+          await navigator.clipboard.writeText(text);
+        }, content.body);
+        await page.keyboard.press("Control+V");
+        const source = compact(content.body);
+        const head = source.slice(0, Math.min(30, source.length));
+        const tail = source.slice(-Math.min(30, source.length));
+        for (let i = 0; i < 14; i++) {
+          await page.waitForTimeout(500);
+          const pasted = (await frame.locator(".se-section-text").allInnerTexts().catch(() => [])).join("\n");
+          const got = compact(pasted);
+          if (got.length >= source.length * 0.95 && got.includes(head) && got.includes(tail)) {
+            bodyOk = true;
+            break;
+          }
         }
-      } catch {
-        /* 이미지 첨부 실패해도 본문은 게시 시도 */
+      }
+    } catch {
+      bodyOk = false;
+    }
+    if (!bodyOk) {
+      bodyOk = await typeInto(frame, bodySelectors, content.body, page, true);
+    }
+
+    // 이미지 첨부: 스마트에디터 원의 사진 버튼 → 파일 선택창(filechooser)으로 업로드
+    const files = localImagePaths(content.images);
+    if (bodyOk && files.length) {
+      for (const file of files.slice(0, 3)) {
+        try {
+          const imageBtn = frame.locator(".se-image-toolbar-button").first();
+          if ((await imageBtn.count().catch(() => 0)) === 0) break;
+          const chooserPromise = page.waitForEvent("filechooser", { timeout: 5000 });
+          await imageBtn
+            .click({ timeout: 4000 })
+            .catch(async () => {
+              await imageBtn.evaluate((el) => (el as HTMLElement).click());
+            });
+          const chooser = await chooserPromise;
+          if (!chooser) break;
+          await chooser.setFiles(file);
+          await page.waitForTimeout(4500);
+          await page.keyboard.press("Escape").catch(() => undefined);
+          await page.waitForTimeout(400);
+        } catch {
+          break;
+        }
       }
     }
     if (!titleOk || !bodyOk) {
@@ -360,15 +530,29 @@ export async function publishNaverBlog(
         error: `제목/본문 입력에 실패했습니다.${shot ? ` 스크린샷: ${shot}` : ""}`,
       };
     }
-    await clickPublish(page, frame);
-    await page.waitForTimeout(3500);
-    const currentUrl = page.url();
+    const publish = await clickNaverBlogPublish(page, frame, content.hashtags);
+    await page.waitForTimeout(5000);
+    let currentUrl = page.url();
+    if (!publish.top) {
+      const shot = await saveDebugShot(page, `blog-${content.id}`);
+      return { ok: false, error: `발행 버튼을 찾지 못했습니다.${shot ? ` 스크린샷: ${shot}` : ""}` };
+    }
     if (currentUrl.includes("PostWriteForm") || currentUrl.includes("/postwrite")) {
       const shot = await saveDebugShot(page, `blog-${content.id}`);
+      const extra = !publish.confirm
+        ? "발행 설정 창의 발행 버튼을 찾지 못했습니다."
+        : dialogs.length
+          ? `알림: ${dialogs.join(" / ").slice(0, 120)}`
+          : "발행 버튼을 누른 뒤에도 작성 화면에 머물러 있습니다.";
       return {
         ok: false,
-        error: `발행 버튼을 누르지 못했거나 추가 확인이 필요합니다.${shot ? ` 스크린샷: ${shot}` : ""}`,
+        error: `${extra}${shot ? ` 스크린샷: ${shot}` : ""}`,
       };
+    }
+    // 다른 탭에서 글이 열린 경우도 확인
+    if (!currentUrl.includes(`blog.naver.com/${blogId}`) && !currentUrl.includes("PostView.naver")) {
+      const other = context?.pages().find((p) => p.url().includes(`blog.naver.com/${blogId}`) || p.url().includes("PostView.naver"));
+      if (other) currentUrl = other.url();
     }
     return { ok: true, externalUrl: currentUrl };
   } catch (e) {

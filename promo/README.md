@@ -65,7 +65,10 @@ pnpm dev            # http://localhost:3210
 - **미리보기 발행(기본)**: 로그인 없이 `/p/[contentId]`에 게시되고, 시간 경과에 따라 늘어나는 시뮬레이션 지표를 기록해 성과 분석 루프를 완성한다.
 - **실제 발행(계정 연결 시)**:
   - 인스타그램 · 스레드: Meta Graph API(컨테이너 생성 → 게시 → permalink). `public_base_url` 필요.
-  - 네이버 블로그 · 카페: Playwright 저장 로그인 세션 기반 브라우저 자동화(베타). 설정에서 ‘네이버 로그인 창 열기’ → 로그인 후 창을 닫으면 세션 저장. 실패 시 오류·스크린샷 기록, 재시도 버튼.
+  - 네이버 블로그: Playwright 저장 로그인 세션 기반 브라우저 자동화(베타). SmartEditor One에서 제목·본문 붙여넣기, 이미지 최대 3장 첨부, 태그 입력, 발행 설정 모달 확인까지 자동 처리한다.
+  - 네이버 로그인: 화면이 있는 로컬 환경은 설정 → 채널 계정 → ‘네이버 로그인 창 열기’ → 로그인 후 창을 닫으면 세션 저장. 클라우드/헤드리스 환경은 `node scripts/naver-auto-login.mjs <네이버ID> <env파일>`(env에 `NAVER_PASSWORD`, 해외 로그인 차단 시 `NAVER_PHONE`)로 로그인한다. `NID_AUT`/`NID_SES` 세션 쿠키는 `data/browser/naver-state.json`에 저장되어 브라우저를 닫아도 유지된다.
+  - 네이버 카페: 같은 세션 기반 브라우저 자동화(베타).
+  - 실패 시 오류·스크린샷 기록, 재시도 버튼.
   - 유튜브: 대본·메타·썸네일 생성 + ZIP(영상 파일 업로드는 Phase 2). 구글 SEO: 아티클·메타·JSON-LD·OG 이미지 + ZIP/붙여넣기.
 - 실제 발행이 실패하거나 계정이 미연결이면 **미리보기로 자동 폴백**하고 발행 기록에 남긴다.
 - **내보내기 ZIP**: 콘텐츠/캠페인 단위 폴더에 `post.txt`, `meta.json`, `images/`, 채널별 가이드 포함.
@@ -115,7 +118,7 @@ promo/
 │  ├─ app/                 페이지(대시보드·고객사·상품·캠페인·스튜디오·배포·성과·설정·미리보기) + API 라우트
 │  ├─ components/          Sidebar·AppShell·ContentEditor·ContentPreview·SettingsPanel 등
 │  ├─ lib/                 db·store·channels·ai·claude-cli·generator·review·images·planner·pipeline·publisher·adapters·scheduler·insights·seed
-│  ├─ scripts/             make-sample-images.mjs, naver-login.mjs
+│  ├─ scripts/             make-sample-images.mjs, naver-login.mjs, naver-auto-login.mjs
 │  ├─ tests/               pipeline.test.ts
 │  └─ instrumentation.ts   스케줄러 부트스트랩
 ├─ packages/core/          채널 정의·도메인 타입(스켈레톤)
@@ -127,10 +130,12 @@ promo/
 - `NOVIS_DATA_DIR`: DB·미디어·브라우저 세션 저장 경로(기본 `apps/web/data`)
 - `PUBLIC_BASE_URL`: Meta API가 이미지를 가져갈 공개 URL(설정 화면의 공개 Base URL과 동일)
 - `CHROME_PATH`: 네이버 자동화/로그인용 Chrome 경로(미지정 시 자동 탐지)
+- `NAVER_HEADLESS`: `1`이면 헤드리스 강제, `0`이면 창 표시(미지정 시 Linux·DISPLAY 없음이면 헤드리스)
+- `NAVER_PASSWORD` / `NAVER_PHONE`: `scripts/naver-auto-login.mjs` 클라우드 로그인용(비밀번호는 별도 env 파일 권장, 휴대전화는 해외 로그인 차단 시에만)
 - `CLAUDE_CLI_PATH`: Claude Code CLI 경로(미지정 시 PATH·홈 디렉터리에서 자동 탐지)
 
 ## 알려진 한계 (Phase 2 예정)
-- 네이버 블로그/카페 브라우저 자동화는 SmartEditor 셀렉터 변경에 취약할 수 있는 **베타**다. 실패 시 스크린샷과 오류가 기록되며, 복사/ZIP 폴백을 항상 제공한다.
+- 네이버 블로그/카페 브라우저 자동화는 SmartEditor/카페 UI 변경에 취약할 수 있는 **베타**다. 실패 시 스크린샷과 오류가 기록되며, 복사/ZIP 폴백을 항상 제공한다. 네이버 블로그는 SmartEditor One 대응 완료(제목·본문·이미지 3장·태그·발행 모달).
 - 실제 인스타·스레드 게시는 Meta 앱 권한·토큰·공개 이미지 URL이 필요하다. 유튜브 영상 업로드는 MP4가 필요해 대본·메타·썸네일까지만 자동화했다.
 - 성과 지표는 실제 계정 연동 전까지 시뮬레이션이다. Search Console·Instagram Insights 수집, 예약 발행 캘린더, PDF 리포트, 승인 포털, 모델 라우팅은 다음 단계다.
 

@@ -61,3 +61,11 @@
 - **DB/실행**: SQLite(`better-sqlite3`) + Next.js 단일 앱 + `instrumentation.ts` 인프로세스 스케줄러(45초). 로컬 맥 배포 단순화를 우선했다.
 - **발행 기본값**: 미리보기 발행(`/p/[id]`) + 시뮬레이션 지표. 실제 발행은 인스타·스레드 공식 API, 네이버 블로그·카페 브라우저 자동화(베타)로 계정 연결 시 활성화.
 - **AI**: OpenAI 호환 프로바이더 + Claude 구독(Code CLI) + 템플릿 엔진 자동 폴백. 키·CLI가 없어도 6채널 검수 100점 초안 생성.
+
+## 네이버 블로그 실제 발행 구현 (STEP 3)
+
+- **세션 유지**: 네이버 `NID_AUT`/`NID_SES`는 세션 쿠키라서 브라우저를 닫으면 프로필만으로 사라진다. 로그인 직후 `context.storageState`를 `data/browser/naver-state.json`에 저장하고, 자동 발행 시 `launchPersistentContext` 후 `addCookies`로 주입한다. 로컬 로그인 창 헬퍼(`scripts/naver-login.mjs`)는 2.5초 간격으로 로그인 쿠키를 감지해 저장한다.
+- **클라우드 로그인**: 클라우드 IP가 해외로 잡히면 ‘해외 로그인 차단’ 본인확인이 뜬다. `scripts/naver-auto-login.mjs`가 `NAVER_PASSWORD`로 로그인하고, 필요 시 `NAVER_PHONE`(등록 휴대전화, +82 기준 앞 0 제거)을 입력하며, 새 기기 등록(`#new.save`)까지 처리한다.
+- **SmartEditor One 자동화**: 제목은 `.se-documentTitle .se-text-paragraph`, 본문은 `.se-section-text .se-text-paragraph`에 입력한다. 줄 단위 `insertText`는 이모지(`📷`)가 포함된 줄 뒤 텍스트가 누락되는 버그가 있어 **클립보드 붙여넣기**로 전체 본문을 한 번에 넣고 95% 이상 길이·앞뒤 문구를 검증한다. 이미지는 `.se-image-toolbar-button` → `filechooser`로 최대 3장 첨부한다. 임시저장 이어쓰기 팝업은 ‘취소’로 새 글을 시작하고, 발행은 상단 `.publish_btn__` → 모달 태그 입력 → `.confirm_btn__` 순서로 처리한다.
+- **실패 처리**: 에디터/발행 실패 시 `data/media/naver-blog-<contentId>.png` 스크린샷과 오류를 발행 기록·활동 로그에 남긴다.
+- **자동 발행 모드**: 네이버 블로그 계정을 `blog_id`로 연결한 뒤 `auto_mode=real`로 전환했다. 아직 계정·어댑터가 없는 채널(인스타·스레드·카페·유튜브·SEO)은 기존처럼 미리보기로 폴백한다.
