@@ -5,6 +5,14 @@ import { DEFAULT_SETTINGS, useSettings } from "@/lib/store";
 import { PRESETS, RESPONSE_STYLES, type ModelInfo, type Settings } from "@/lib/types";
 import KnowledgePanel from "./KnowledgePanel";
 import ModelManager from "./ModelManager";
+import {
+  BackupPanel,
+  MemoryPanel,
+  NotificationsPanel,
+  RoutingPanel,
+  SafetyPanel,
+  UsagePanel,
+} from "./SettingsPanels";
 import { XIcon } from "./icons";
 import { BrandMark } from "./Brand";
 
@@ -12,11 +20,28 @@ type Props = {
   onClose: () => void;
   models: ModelInfo[];
   onRefreshModels: () => void;
+  activeSessionId?: string | null;
+  workingDir?: string | null;
 };
 
-type Tab = "general" | "knowledge" | "models";
+type Tab =
+  | "general"
+  | "knowledge"
+  | "models"
+  | "memory"
+  | "routing"
+  | "notifications"
+  | "safety"
+  | "usage"
+  | "backup";
 
-export default function SettingsDialog({ onClose, models, onRefreshModels }: Props) {
+export default function SettingsDialog({
+  onClose,
+  models,
+  onRefreshModels,
+  activeSessionId = null,
+  workingDir = null,
+}: Props) {
   const update = useSettings((s) => s.update);
   const [tab, setTab] = useState<Tab>("general");
   const [draft, setDraft] = useState<Settings>(() => {
@@ -83,7 +108,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
         role="dialog"
         aria-modal="true"
         aria-label="설정"
-        className="fade-up relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-[28px] border border-line/80 bg-surface shadow-[0_40px_120px_-30px_rgba(0,0,0,0.55)]"
+        className="fade-up relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[28px] border border-line/80 bg-surface shadow-[0_40px_120px_-30px_rgba(0,0,0,0.55)]"
       >
         <div className="flex items-center gap-3 px-6 pb-4 pt-5">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-line/80 bg-canvas/60">
@@ -103,19 +128,25 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
           </button>
         </div>
 
-        <div className="mx-4 mb-1 flex gap-1 rounded-xl bg-surface-2/60 p-1">
+        <div className="mx-4 mb-1 flex shrink-0 gap-1 overflow-x-auto rounded-xl bg-surface-2/60 p-1">
           {(
             [
               ["general", "일반"],
               ["knowledge", "도구·지식"],
               ["models", "모델 관리"],
+              ["memory", "메모리"],
+              ["routing", "라우팅"],
+              ["notifications", "알림·봇"],
+              ["safety", "안전·로그"],
+              ["usage", "사용량"],
+              ["backup", "백업"],
             ] as [Tab, string][]
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`flex-1 rounded-lg px-3 py-2 text-[13px] transition-all ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-[12.5px] transition-all ${
                 tab === id
                   ? "bg-surface font-medium text-ink shadow-sm"
                   : "text-muted hover:text-ink"
@@ -288,8 +319,20 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
               <KnowledgePanel draft={draft} onPatch={patch} />
               <ImagePanel draft={draft} onPatch={patch} />
             </>
-          ) : (
+          ) : tab === "models" ? (
             <ModelManager models={models} onRefresh={onRefreshModels} />
+          ) : tab === "memory" ? (
+            <MemoryPanel activeSessionId={activeSessionId} workingDir={workingDir} />
+          ) : tab === "routing" ? (
+            <RoutingPanel models={models} />
+          ) : tab === "notifications" ? (
+            <NotificationsPanel models={models} />
+          ) : tab === "safety" ? (
+            <SafetyPanel />
+          ) : tab === "usage" ? (
+            <UsagePanel />
+          ) : (
+            <BackupPanel />
           )}
         </div>
 

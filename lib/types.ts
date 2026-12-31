@@ -43,6 +43,8 @@ export type SessionInfo = {
   model: string;
   system: string;
   temperature: number | null;
+  /** Optional working folder chosen for this chat (absolute path) or null for the app folder. */
+  workingDir: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -75,6 +77,13 @@ export type Settings = {
 };
 
 export type ModelProvider = "ollama" | "openai" | "claude" | "codex" | "hermes";
+
+export function providerOfModel(id?: string | null): ModelProvider {
+  if (isHermesModel(id)) return "hermes";
+  if (isClaudeSubscriptionModel(id)) return "claude";
+  if (isCodexSubscriptionModel(id)) return "codex";
+  return "ollama";
+}
 
 export type ModelInfo = {
   id: string;
@@ -159,6 +168,9 @@ export function codexModelDisplayName(slug: string, displayName?: string): strin
   return /^codex\b/i.test(name) ? name : `Codex ${name}`;
 }
 
+/** Auto routing pseudo-model: server picks local/preferred and falls back automatically. */
+export const AUTO_MODEL_ID = "auto";
+
 /** Local Hermes Agent profile exposed as a chat model (owns its own model/provider/tools/memory). */
 export const HERMES_MODEL_ID = "hermes-agent";
 
@@ -177,6 +189,7 @@ export function isHermesModel(id?: string | null): boolean {
 
 export function modelDisplayName(id?: string | null): string {
   if (!id) return "";
+  if (id === AUTO_MODEL_ID) return "자동 선택 (Auto)";
   if (isHermesModel(id)) return "Hermes Agent";
   if (isCodexSubscriptionModel(id)) return codexModelDisplayName(codexModelSlug(id));
   return CLAUDE_MODELS.find((m) => m.id === id)?.label ?? id;

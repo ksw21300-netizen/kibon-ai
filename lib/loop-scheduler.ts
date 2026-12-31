@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { getAppOrigin } from "./app-origin";
 import { LoopBusyError, LoopNotFoundError, claimDueLoops, executeLoop } from "./loops";
+import { ensureDailyBackup } from "./backup";
 
 type SchedulerState = {
   started: boolean;
@@ -37,6 +38,7 @@ export async function tickLoopScheduler(): Promise<void> {
         console.error(`[loops] ${loop.name}:`, error instanceof Error ? error.message : String(error));
       });
     }
+    void ensureDailyBackup().catch(() => undefined);
   } catch (error) {
     console.error("[loops] scheduler tick failed:", error instanceof Error ? error.message : String(error));
   } finally {

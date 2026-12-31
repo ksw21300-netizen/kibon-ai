@@ -266,3 +266,95 @@ export function PlayIcon(props: P) {
     </svg>
   );
 }
+
+export function FolderIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+    </svg>
+  );
+}
+
+export function FolderOpenIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <path d="M3 8V6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v2" />
+      <path d="M3 9h18l-2 9a2 2 0 0 1-2 1.6H5A2 2 0 0 1 3 18Z" />
+    </svg>
+  );
+}
+
+export function DiffIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <path d="M6 3v12" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="6" r="3" />
+      <path d="M18 9a9 9 0 0 1-9 9M8 6h6M11 3v6" />
+    </svg>
+  );
+}
+
+export function MicIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8" />
+    </svg>
+  );
+}
+
+export function CameraIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z" />
+      <circle cx="12" cy="13" r="3.2" />
+    </svg>
+  );
+}
+
+export function BrainIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <path d="M9.5 4A2.5 2.5 0 0 0 7 6.5 2.5 2.5 0 0 0 4.5 9a2.5 2.5 0 0 0 1 4.3A3 3 0 0 0 9 18a2 2 0 0 0 3-1.7V5.7A2 2 0 0 0 9.5 4Z" />
+      <path d="M14.5 4A2.5 2.5 0 0 1 17 6.5 2.5 2.5 0 0 1 19.5 9a2.5 2.5 0 0 1-1 4.3A3 3 0 0 1 15 18a2 2 0 0 1-3-1.7V5.7A2 2 0 0 1 14.5 4Z" />
+    </svg>
+  );
+}
+
+export function BellIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <path d="M6 9a6 6 0 0 1 12 0c0 4 1.5 5.5 2 6.5H4C4.5 14.5 6 13 6 9Z" />
+      <path d="M10 19a2 2 0 0 0 4 0" />
+    </svg>
+  );
+}
+
+export function ShieldIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 3 19 6v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6Z" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  );
+}
+
+export function ChartIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 20V4M4 20h16" />
+      <path d="M8 16v-4M12 16V8M16 16v-6" />
+    </svg>
+  );
+}
+
+export function DatabaseIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <ellipse cx="12" cy="6" rx="7" ry="3" />
+      <path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6" />
+      <path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
+    </svg>
+  );
+}

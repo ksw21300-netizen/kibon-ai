@@ -5,7 +5,7 @@ import type { SessionInfo } from "@/lib/types";
 import { GearIcon, PlusIcon, SearchIcon, TrashIcon, XIcon } from "./icons";
 import { BrandMark } from "./Brand";
 
-type SearchResult = { session: SessionInfo; snippet: string };
+type SearchResult = { session: SessionInfo; snippet: string; semantic?: boolean; similarity?: number; match?: string };
 
 type Props = {
   sessions: SessionInfo[];
@@ -209,7 +209,14 @@ export default function Sidebar({
                     r.session.id === activeId ? "bg-surface-2 font-medium" : "hover:bg-surface-2/70"
                   }`}
                 >
-                  <span className="block truncate text-[13px] font-medium">{r.session.title}</span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{r.session.title}</span>
+                    {r.semantic ? (
+                      <span className="shrink-0 rounded-md border border-accent/25 bg-accent/[0.07] px-1.5 py-0.5 text-[9px] font-medium text-accent">
+                        의미 {Math.round((r.similarity ?? 0) * 100)}%
+                      </span>
+                    ) : null}
+                  </span>
                   <span className="clamp-2 mt-0.5 block text-[11px] leading-relaxed text-muted">{r.snippet}</span>
                 </button>
               ))}

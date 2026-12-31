@@ -8,6 +8,7 @@ export function toSessionInfo(row: typeof schema.sessions.$inferSelect): Session
     model: row.model,
     system: row.system,
     temperature: row.temperature ?? null,
+    workingDir: row.workingDir ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

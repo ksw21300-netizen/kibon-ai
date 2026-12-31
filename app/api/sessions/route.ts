@@ -11,7 +11,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  let body: { title?: string; model?: string; system?: string; temperature?: number } = {};
+  let body: { title?: string; model?: string; system?: string; temperature?: number; workingDir?: string | null } = {};
   try {
     body = await request.json();
   } catch {
@@ -25,6 +25,7 @@ export async function POST(request: Request) {
     system: body.system ?? "",
     temperature: typeof body.temperature === "number" ? body.temperature : null,
     hermesSessionId: null,
+    workingDir: typeof body.workingDir === "string" && body.workingDir.trim() ? body.workingDir.trim() : null,
     createdAt: now,
     updatedAt: now,
   };

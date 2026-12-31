@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSettings } from "@/lib/store";
 import { useSkills } from "@/lib/skill-store";
-import { DEFAULT_VISION_HELPER_MODEL, type ChatMessage, type ModelInfo, type SessionInfo, type Settings } from "@/lib/types";
+import { AUTO_MODEL_ID, DEFAULT_VISION_HELPER_MODEL, modelDisplayName, type ChatMessage, type ModelInfo, type SessionInfo, type Settings } from "@/lib/types";
 import Composer from "./Composer";
 import MessageList, { type StreamView, type UiMessage } from "./MessageList";
 import ModelSelect from "./ModelSelect";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
-import { ColumnsIcon, DownloadIcon, MenuIcon } from "./icons";
+import WorkspaceBar from "./WorkspaceBar";
+import { ColumnsIcon, DownloadIcon, MenuIcon, ShieldIcon } from "./icons";
 import { BrandMark } from "./Brand";
 import { sessionToMarkdown } from "@/lib/export";
 
@@ -35,18 +36,55 @@ type NoticeEvent = { type: "notice"; message: string };
 type DeltaEvent = { type: "delta"; stream: number; delta: string };
 type ReasoningEvent = { type: "reasoning"; stream: number; delta: string };
 type ToolEventMsg = { type: "tool"; stream: number; tool: { name: string; args: string; result: string } };
+type RouteEvent = {
+  type: "route";
+  stream: number;
+  requested?: string;
+  model: string;
+  attempt?: number;
+  fallback?: boolean;
+};
 type DoneEvent = {
   type: "done";
   stream: number;
   sessionId?: string;
   created?: boolean;
   messageId?: number | null;
+  model?: string;
   content?: string;
   meta?: UiMessage["meta"];
   partial?: boolean;
 };
 type ErrorEvent = { type: "error"; stream?: number; error: string };
-type StreamEvent = NoticeEvent | DeltaEvent | ReasoningEvent | ToolEventMsg | DoneEvent | ErrorEvent;
+type StreamEvent = NoticeEvent | DeltaEvent | ReasoningEvent | ToolEventMsg | RouteEvent | DoneEvent | ErrorEvent;
+
+type ApprovalInfo = {
+  id: string;
+  sessionId: string | null;
+  toolName: string;
+  args: string;
+  status: string;
+  createdAt: string;
+};
+
+type SharedAttachment = {
+  kind: "text" | "image";
+  name: string;
+  text?: string;
+  url?: string;
+  preview?: string;
+  truncated?: boolean;
+  size?: number;
+};
+type SharedDraftPayload = {
+  id: string;
+  title: string;
+  text: string;
+  url: string;
+  attachments: SharedAttachment[];
+  notes?: string[];
+  createdAt?: string;
+};
 
 export default function ChatApp() {
   const baseUrl = useSettings((s) => s.baseUrl);
@@ -90,8 +128,15 @@ export default function ChatApp() {
   const [modelRefresh, setModelRefresh] = useState(0);
   const [searchSignal, setSearchSignal] = useState(0);
   const [scrollSignal, setScrollSignal] = useState(0);
+  const [workingDir, setWorkingDir] = useState<string | null>(null);
+  const [workspaceRefreshKey, setWorkspaceRefreshKey] = useState(0);
+  const [routeInfo, setRouteInfo] = useState<string | null>(null);
+  const [pendingApprovals, setPendingApprovals] = useState<ApprovalInfo[]>([]);
+  const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
+  const [sharedDraft, setSharedDraft] = useState<SharedDraftPayload | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const pendingSessionRef = useRef<string | null>(null);
   // Incremented whenever the user switches view; in-flight streams ignore stale events.
   const viewRef = useRef(0);
   // Incremented for every chat run; stale post-stream syncs are ignored.
@@ -148,7 +193,9 @@ export default function ChatApp() {
         );
         const current = useSettings.getState().model;
         const currentInfo = list.find((m) => m.id === current);
-        if ((!current || !currentInfo || currentInfo.embedding) && candidates.length > 0) {
+        const currentValid =
+          current === AUTO_MODEL_ID || Boolean(current && currentInfo && !currentInfo.embedding);
+        if (!currentValid && candidates.length > 0) {
           updateSettings({ model: candidates[0].id });
         }
       })
@@ -189,6 +236,114 @@ export default function ChatApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Register service worker for Web Push notifications
+  useEffect(() => {
+    if (!mounted) return;
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }, [mounted]);
+
+  // Receive drafts shared from other apps (PWA share target)
+  useEffect(() => {
+    if (!mounted) return;
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("share");
+    const shareError = params.get("shareError");
+    if (!token && !shareError) return;
+    params.delete("share");
+    params.delete("shareError");
+    const qs = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
+    if (shareError) {
+      window.setTimeout(() => setError("공유한 내용을 불러오지 못했습니다."), 0);
+    }
+    if (!token) return;
+    fetch(`/api/share-target?token=${encodeURIComponent(token)}`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error("공유한 내용을 불러오지 못했습니다.");
+        return (await res.json()) as SharedDraftPayload;
+      })
+      .then((data) => {
+        setSharedDraft(data);
+        setScrollSignal((n) => n + 1);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "공유한 내용을 불러오지 못했습니다."));
+  }, [mounted]);
+
+  // Open a conversation linked from a notification (?session=...)
+  useEffect(() => {
+    if (!mounted) return;
+    const params = new URLSearchParams(window.location.search);
+    const sid = params.get("session");
+    if (!sid) return;
+    pendingSessionRef.current = sid;
+    params.delete("session");
+    const qs = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
+  }, [mounted]);
+
+  // Poll pending tool approvals (safe mode)
+  useEffect(() => {
+    if (!mounted) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/approvals?status=pending", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { approvals?: ApprovalInfo[] };
+        if (cancelled) return;
+        const next = data.approvals ?? [];
+        setPendingApprovals((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      } catch {
+        // ignore
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [mounted]);
+
+  const decideApproval = async (id: string, decision: "approved" | "rejected") => {
+    setApprovalBusy(id);
+    try {
+      const res = await fetch(`/api/approvals/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      if (res.ok) setPendingApprovals((prev) => prev.filter((a) => a.id !== id));
+    } catch {
+      // poll will retry
+    } finally {
+      setApprovalBusy(null);
+    }
+  };
+
+  const changeWorkingDir = async (dir: string | null) => {
+    setWorkingDir(dir);
+    setWorkspaceRefreshKey((n) => n + 1);
+    if (activeId) {
+      try {
+        const res = await fetch(`/api/sessions/${activeId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workingDir: dir }),
+        });
+        const data = (await res.json()) as { session?: SessionInfo; error?: string };
+        if (res.ok && data.session) {
+          setSessions((prev) => prev.map((s) => (s.id === activeId ? data.session! : s)));
+        } else if (!res.ok) {
+          setError(data.error ?? "작업 폴더를 저장하지 못했습니다.");
+        }
+      } catch {
+        setError("작업 폴더를 저장하지 못했습니다.");
+      }
+    }
+  };
+
   const stop = () => {
     abortRef.current?.abort();
   };
@@ -202,6 +357,8 @@ export default function ChatApp() {
     setError(null);
     setNotice(null);
     setSidebarOpen(false);
+    setWorkingDir(null);
+    setRouteInfo(null);
     setScrollSignal((n) => n + 1);
   }
 
@@ -217,6 +374,8 @@ export default function ChatApp() {
       if (!res.ok) throw new Error("대화를 불러오지 못했습니다.");
       const data = (await res.json()) as { session: SessionInfo; messages: ChatMessage[] };
       setActiveId(id);
+      setWorkingDir(data.session.workingDir ?? null);
+      setRouteInfo(null);
       setMessages(toUiMessages(data.messages));
       // Restore the conversation's own settings (model / system prompt / temperature)
       const patch: Partial<Settings> = {};
@@ -230,6 +389,15 @@ export default function ChatApp() {
     }
   }
 
+  useEffect(() => {
+    if (!mounted) return;
+    const sid = pendingSessionRef.current;
+    if (!sid || sessions.length === 0) return;
+    pendingSessionRef.current = null;
+    if (sessions.some((s) => s.id === sid)) void openSession(sid);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mounted, sessions]);
+
   async function deleteSession(id: string) {
     try {
       await fetch(`/api/sessions/${id}`, { method: "DELETE" });
@@ -242,6 +410,8 @@ export default function ChatApp() {
         setStreams([]);
         setError(null);
         setNotice(null);
+        setWorkingDir(null);
+        setRouteInfo(null);
       }
     } catch {
       // ignore
@@ -337,6 +507,7 @@ export default function ChatApp() {
           fromMessageId: opts.fromMessageId ?? null,
           editMessage: opts.editMessage ?? false,
           skillIds: selectedSkills.map((s) => s.id),
+          workingDir,
         }),
         signal: controller.signal,
       });
@@ -376,7 +547,10 @@ export default function ChatApp() {
           if (viewRef.current !== view) continue;
 
           const si = typeof event.stream === "number" ? event.stream : 0;
-          if (event.type === "delta") {
+          if (event.type === "route") {
+            setRouteInfo(modelDisplayName(event.model));
+            setStreams((prev) => prev.map((s) => (s.index === si ? { ...s, model: event.model } : s)));
+          } else if (event.type === "delta") {
             accs.set(si, (accs.get(si) ?? "") + event.delta);
             setStreams((prev) =>
               prev.map((s) => (s.index === si ? { ...s, text: s.text + event.delta } : s)),
@@ -396,7 +570,8 @@ export default function ChatApp() {
               setActiveId(event.sessionId);
             }
             if (event.created) created = true;
-            const streamModel = modelsToRun[si] ?? primaryModel;
+            const streamModel = event.model ?? modelsToRun[si] ?? primaryModel;
+            if (event.model) setStreams((prev) => prev.map((s) => (s.index === si ? { ...s, model: event.model! } : s)));
             const finalContent = event.content ?? accs.get(si) ?? "";
             if (event.messageId && finalContent) {
               setMessages((prev) => [
@@ -440,6 +615,7 @@ export default function ChatApp() {
           }
         }
         setStreams([]);
+        setWorkspaceRefreshKey((n) => n + 1);
         if (sessionId) {
           const sid = sessionId;
           const wasAborted = controller.signal.aborted;
@@ -476,6 +652,7 @@ export default function ChatApp() {
     }
     setError(null);
     setNotice(null);
+    setRouteInfo(null);
     const history = [
       ...messages.map((m) => ({ role: m.role, content: m.content })),
       { role: "user" as const, content },
@@ -632,6 +809,12 @@ export default function ChatApp() {
             <h1 className="truncate text-[14px] font-medium tracking-[-0.01em] text-ink/90">
               {activeSession?.title ?? "새 대화"}
             </h1>
+            {model === AUTO_MODEL_ID || (routeInfo && routeInfo !== modelDisplayName(model)) ? (
+              <span className="hidden shrink-0 items-center gap-1 rounded-full border border-accent/25 bg-accent/[0.07] px-2 py-0.5 text-[9.5px] font-medium text-accent sm:inline-flex">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+                {model === AUTO_MODEL_ID ? `자동 · ${routeInfo ?? "라우팅"}` : `폴백 · ${routeInfo}`}
+              </span>
+            ) : null}
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -683,6 +866,8 @@ export default function ChatApp() {
           </div>
         </header>
 
+        <WorkspaceBar workingDir={workingDir} refreshKey={workspaceRefreshKey} onChange={(dir) => void changeWorkingDir(dir)} />
+
         {modelsError && !streaming ? (
           <div className="border-b border-danger/20 bg-danger/[0.06] px-4 py-2 text-center text-xs text-danger">
             모델 목록 오류: {modelsError}
@@ -701,6 +886,7 @@ export default function ChatApp() {
         />
 
         <Composer
+          sharedDraft={sharedDraft}
           onSend={send}
           onQuickSend={send}
           onStop={stop}
@@ -717,7 +903,69 @@ export default function ChatApp() {
           onClose={() => setSettingsOpen(false)}
           models={models}
           onRefreshModels={() => setModelRefresh((n) => n + 1)}
+          activeSessionId={activeId}
+          workingDir={workingDir}
         />
+      ) : null}
+
+      {pendingApprovals.length > 0 ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" aria-hidden />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="도구 실행 승인"
+            className="fade-up relative z-10 max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-line/80 bg-surface p-5 shadow-[0_40px_120px_-30px_rgba(0,0,0,0.55)]"
+          >
+            <div className="mb-3 flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent">
+                <ShieldIcon className="h-4 w-4" />
+              </span>
+              <div>
+                <h3 className="text-[14px] font-semibold">도구 실행 승인</h3>
+                <p className="text-[10.5px] text-muted">안전 모드가 켜져 있습니다. 실행을 승인하거나 거부하세요.</p>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {pendingApprovals.map((a) => {
+                let formatted = a.args;
+                try {
+                  const parsed = JSON.parse(a.args) as unknown;
+                  formatted = JSON.stringify(parsed, null, 2);
+                } catch {
+                  // keep raw
+                }
+                const preview = formatted.length > 1800 ? `${formatted.slice(0, 1800)}…` : formatted;
+                return (
+                  <div key={a.id} className="rounded-2xl border border-line/80 bg-canvas/60 p-3">
+                    <p className="font-mono text-[12px] font-semibold">{a.toolName}</p>
+                    <pre className="mt-1.5 max-h-44 overflow-auto whitespace-pre-wrap rounded-xl bg-surface p-2 font-mono text-[10.5px] leading-relaxed">
+                      {preview}
+                    </pre>
+                    <div className="mt-2.5 flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        disabled={approvalBusy === a.id}
+                        onClick={() => void decideApproval(a.id, "rejected")}
+                        className="rounded-xl border border-line/80 px-3 py-1.5 text-xs hover:bg-surface-2 disabled:opacity-40"
+                      >
+                        거부
+                      </button>
+                      <button
+                        type="button"
+                        disabled={approvalBusy === a.id}
+                        onClick={() => void decideApproval(a.id, "approved")}
+                        className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-medium text-accent-ink hover:brightness-105 disabled:opacity-40"
+                      >
+                        승인하고 실행
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

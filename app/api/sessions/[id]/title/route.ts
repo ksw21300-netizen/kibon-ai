@@ -5,7 +5,7 @@ import { codexComplete, friendlyCodexError } from "@/lib/codex";
 import { friendlyHermesError } from "@/lib/hermes";
 import { db, schema } from "@/lib/db";
 import { toSessionInfo } from "@/lib/serialize";
-import { DEFAULT_BASE_URL, isClaudeSubscriptionModel, isCodexSubscriptionModel, isHermesModel } from "@/lib/types";
+import { AUTO_MODEL_ID, DEFAULT_BASE_URL, isClaudeSubscriptionModel, isCodexSubscriptionModel, isHermesModel } from "@/lib/types";
 
 const TITLE_SYSTEM =
   "대화 내용을 요약해 한국어 제목을 만들어라. 20자 이내, 따옴표·마침표 없이 제목만 한 줄로 답하라.";
@@ -44,7 +44,7 @@ export async function POST(request: Request, { params }: Params) {
 
   try {
     let rawTitle = "";
-    if (isHermesModel(model)) {
+    if (isHermesModel(model) || model === AUTO_MODEL_ID) {
       // Avoid spawning an extra Hermes session just for the title; derive it locally.
       const userText = rows.find((m) => m.role === "user")?.content ?? excerpt;
       rawTitle = userText

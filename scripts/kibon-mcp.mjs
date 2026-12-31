@@ -11,6 +11,8 @@ const toolContext = {
   imageEndpoint: process.env.KIBON_IMAGE_ENDPOINT || "",
   imageModel: process.env.KIBON_IMAGE_MODEL || "",
   lastImage: process.env.KIBON_LAST_IMAGE || "",
+  workingDir: process.env.KIBON_WORKING_DIR || "",
+  sessionId: process.env.KIBON_SESSION_ID || "",
 };
 
 function send(message) {

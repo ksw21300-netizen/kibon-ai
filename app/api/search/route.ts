@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { db, schema } from "@/lib/db";
 import { toSessionInfo } from "@/lib/serialize";
 import type { SessionInfo } from "@/lib/types";
+import { searchMessagesSemantic } from "@/lib/memory";
 
 export async function GET(request: Request) {
   await connection();
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
   if (!q) return Response.json({ results: [] });
 
   const pattern = `%${q}%`;
-  const results: { session: SessionInfo; snippet: string }[] = [];
+  const results: { session: SessionInfo; snippet: string; semantic?: boolean; similarity?: number; match?: "keyword" | "semantic" }[] = [];
   const seen = new Set<string>();
 
   const titleMatches = db
@@ -52,12 +53,44 @@ export async function GET(request: Request) {
       const match = messageMatches.find((m) => m.sessionId === sid);
       if (!match) continue;
       seen.add(sid);
-      results.push({ session: toSessionInfo(session), snippet: makeSnippet(match.content, q) });
+      results.push({ session: toSessionInfo(session), snippet: makeSnippet(match.content, q), match: "keyword" });
       if (results.length >= 15) break;
     }
   }
 
-  return Response.json({ results });
+  let semanticUsed = false;
+  try {
+    const hits = await searchMessagesSemantic(q, 6);
+    semanticUsed = hits.length > 0;
+    const semanticIds = hits.map((h) => h.sessionId).filter((sid) => !seen.has(sid));
+    if (semanticIds.length && results.length < 20) {
+      const sessions = db
+        .select()
+        .from(schema.sessions)
+        .where(inArray(schema.sessions.id, semanticIds))
+        .all();
+      const byId = new Map(sessions.map((s) => [s.id, s]));
+      for (const hit of hits) {
+        if (seen.has(hit.sessionId)) continue;
+        const session = byId.get(hit.sessionId);
+        if (!session) continue;
+        seen.add(hit.sessionId);
+        const clean = hit.content.replace(/\s+/g, " ").trim();
+        results.push({
+          session: toSessionInfo(session),
+          snippet: `의미상 유사: ${clean.slice(0, 130)}${clean.length > 130 ? "…" : ""}`,
+          semantic: true,
+          similarity: hit.score,
+          match: "semantic",
+        });
+        if (results.length >= 20) break;
+      }
+    }
+  } catch {
+    // semantic search is best-effort; keyword search always works
+  }
+
+  return Response.json({ results, semantic: semanticUsed });
 }
 
 function makeSnippet(content: string, query: string): string {

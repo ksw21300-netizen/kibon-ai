@@ -26,7 +26,13 @@ export async function PATCH(request: Request, { params }: Params) {
   const session = db.select().from(schema.sessions).where(eq(schema.sessions.id, id)).get();
   if (!session) return Response.json({ error: "대화를 찾을 수 없습니다." }, { status: 404 });
 
-  let body: { title?: string; model?: string; system?: string; temperature?: number | null } = {};
+  let body: {
+    title?: string;
+    model?: string;
+    system?: string;
+    temperature?: number | null;
+    workingDir?: string | null;
+  } = {};
   try {
     body = await request.json();
   } catch {
@@ -38,6 +44,9 @@ export async function PATCH(request: Request, { params }: Params) {
   if (typeof body.model === "string") patch.model = body.model;
   if (typeof body.system === "string") patch.system = body.system;
   if (typeof body.temperature === "number" && Number.isFinite(body.temperature)) patch.temperature = body.temperature;
+  if (body.workingDir !== undefined) {
+    patch.workingDir = typeof body.workingDir === "string" && body.workingDir.trim() ? body.workingDir.trim() : null;
+  }
 
   db.update(schema.sessions).set(patch).where(eq(schema.sessions.id, id)).run();
   const updated = db.select().from(schema.sessions).where(eq(schema.sessions.id, id)).get()!;

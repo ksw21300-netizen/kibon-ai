@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, isNotNull, lte } from "drizzle-orm";
 import { db, schema } from "./db";
 import { getAppOrigin } from "./app-origin";
+import { notifyLoopComplete } from "./notify";
 import {
   DEFAULT_BASE_URL,
   DEFAULT_EMBEDDING_MODEL,
@@ -513,6 +514,12 @@ export async function executeLoop(
       .run();
     runningLoops.delete(loopId);
   }
+
+  void notifyLoopComplete({
+    loopName: row.name,
+    status,
+    result: errorMessage ?? content,
+  }).catch((error) => console.warn("[loops] notify failed:", error instanceof Error ? error.message : error));
 
   const updatedLoop = getLoopRow(loopId) ?? row;
   const updatedRun =

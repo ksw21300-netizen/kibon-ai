@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePrompts } from "@/lib/prompt-store";
 import { useSkills } from "@/lib/skill-store";
 import LoopPanel from "./LoopPanel";
@@ -8,7 +8,9 @@ import PluginPanel from "./PluginPanel";
 import SkillPanel from "./SkillPanel";
 import {
   BookmarkIcon,
+  CameraIcon,
   LoopIcon,
+  MicIcon,
   PaperclipIcon,
   PluginIcon,
   SendIcon,
@@ -24,9 +26,50 @@ type Attachment = {
   kind: "text" | "image";
   text?: string;
   url?: string;
+  preview?: string;
+  truncated?: boolean;
+  size?: number;
+};
+
+type SharedDraft = {
+  id: string;
+  title: string;
+  text: string;
+  url: string;
+  attachments: {
+    kind: "text" | "image";
+    name: string;
+    text?: string;
+    url?: string;
+    preview?: string;
+    truncated?: boolean;
+    size?: number;
+  }[];
+  notes?: string[];
+};
+
+type SpeechRecognitionResultLike = { isFinal: boolean; 0: { transcript: string } };
+type SpeechRecognitionEventLike = {
+  resultIndex: number;
+  results: { length: number; [index: number]: SpeechRecognitionResultLike };
+};
+type SpeechRecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+type SpeechWindow = Window & {
+  SpeechRecognition?: new () => SpeechRecognitionLike;
+  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 };
 
 type Props = {
+  sharedDraft?: SharedDraft | null;
   onSend: (content: string) => void;
   onQuickSend: (content: string) => void;
   onStop: () => void;
@@ -56,6 +99,7 @@ function buildContent(text: string, attachments: Attachment[]): string {
 }
 
 export default function Composer({
+  sharedDraft = null,
   onSend,
   onQuickSend,
   onStop,
@@ -71,8 +115,12 @@ export default function Composer({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState<PanelKind | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [preview, setPreview] = useState<Attachment | null>(null);
+  const [listening, setListening] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const loadedShareRef = useRef<string | null>(null);
   const prompts = usePrompts((s) => s.prompts);
   const addPrompt = usePrompts((s) => s.add);
   const removePrompt = usePrompts((s) => s.remove);
@@ -99,7 +147,7 @@ export default function Composer({
     return () => window.removeEventListener("keydown", onKey);
   }, [panelOpen]);
 
-  const uploadFiles = async (files: FileList | File[]) => {
+  const uploadFiles = useCallback(async (files: FileList | File[]) => {
     setUploadError(null);
     for (const file of Array.from(files)) {
       setUploading((n) => n + 1);
@@ -111,6 +159,9 @@ export default function Composer({
           kind?: "text" | "image";
           name?: string;
           text?: string;
+          preview?: string;
+          truncated?: boolean;
+          size?: number;
           url?: string;
           error?: string;
         };
@@ -123,6 +174,9 @@ export default function Composer({
             kind: data.kind as "text" | "image",
             text: data.text,
             url: data.url,
+            preview: data.preview,
+            truncated: data.truncated,
+            size: data.size,
           },
         ]);
       } catch (error) {
@@ -131,9 +185,166 @@ export default function Composer({
         setUploading((n) => n - 1);
       }
     }
+  }, []);
+
+  const captureScreen = useCallback(async () => {
+    setUploadError(null);
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        throw new Error("이 브라우저는 화면 캡처를 지원하지 않습니다.");
+      }
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      try {
+        const video = document.createElement("video");
+        video.srcObject = stream;
+        video.muted = true;
+        await video.play().catch(() => undefined);
+        if (!video.videoWidth) {
+          await new Promise<void>((resolve) => {
+            const timer = window.setTimeout(resolve, 1200);
+            video.onloadedmetadata = () => {
+              window.clearTimeout(timer);
+              resolve();
+            };
+          });
+        }
+        const width = video.videoWidth || 1280;
+        const height = video.videoHeight || 720;
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("캡처 화면을 그리지 못했습니다.");
+        ctx.drawImage(video, 0, 0, width, height);
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+        if (!blob) throw new Error("캡처 이미지를 만들지 못했습니다.");
+        const d = new Date();
+        const p = (n: number) => String(n).padStart(2, "0");
+        const name = `screenshot-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.png`;
+        await uploadFiles([new File([blob], name, { type: "image/png" })]);
+      } finally {
+        stream.getTracks().forEach((t) => t.stop());
+      }
+    } catch (error) {
+      const name = error instanceof Error ? error.name : "";
+      if (name !== "NotAllowedError" && name !== "AbortError") {
+        setUploadError(error instanceof Error ? error.message : "화면 캡처에 실패했습니다.");
+      }
+    }
+  }, [uploadFiles]);
+
+  const toggleVoice = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+    const w = window as SpeechWindow;
+    const Recognition = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+    if (!Recognition) {
+      setUploadError("이 브라우저는 음성 입력을 지원하지 않습니다. (Chrome/Edge/Safari 최신 버전 권장)");
+      return;
+    }
+    try {
+      const rec = new Recognition();
+      rec.lang = "ko-KR";
+      rec.interimResults = true;
+      rec.continuous = false;
+      const base = value;
+      rec.onresult = (event) => {
+        let finalText = "";
+        let interimText = "";
+        for (let i = 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          if (result.isFinal) finalText += result[0].transcript;
+          else interimText += result[0].transcript;
+        }
+        setValue(`${base}${finalText}${interimText}`);
+      };
+      rec.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+        ref.current?.focus();
+      };
+      rec.onerror = () => {
+        setListening(false);
+        recognitionRef.current = null;
+      };
+      recognitionRef.current = rec;
+      setUploadError(null);
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      recognitionRef.current = null;
+      setUploadError("음성 입력을 시작하지 못했습니다.");
+    }
   };
 
   const canSend = !disabled && !streaming && uploading === 0 && (value.trim().length > 0 || attachments.length > 0);
+
+  // Load a draft shared from another app (PWA share target)
+  useEffect(() => {
+    if (!sharedDraft || loadedShareRef.current === sharedDraft.id) return;
+    loadedShareRef.current = sharedDraft.id;
+    const parts: string[] = [];
+    if (sharedDraft.text) parts.push(sharedDraft.text);
+    if (sharedDraft.url && !parts.join(" ").includes(sharedDraft.url)) parts.push(sharedDraft.url);
+    if (parts.length === 0 && sharedDraft.title) parts.push(sharedDraft.title);
+    const timer = window.setTimeout(() => {
+      setValue(parts.join("\n"));
+      setAttachments(
+        (sharedDraft.attachments ?? []).map((a, i) => ({
+          id: `share-${sharedDraft.id}-${i}`,
+          name: a.name,
+          kind: a.kind,
+          text: a.kind === "text" ? a.text : undefined,
+          url: a.kind === "image" ? a.url : undefined,
+          preview: a.preview,
+          truncated: a.truncated,
+          size: a.size,
+        })),
+      );
+      if (sharedDraft.notes?.length) setUploadError(sharedDraft.notes.join(" · "));
+      ref.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [sharedDraft]);
+
+  // Screen capture shortcut: Cmd/Ctrl+Shift+S
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void captureScreen();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [captureScreen]);
+
+  // Clipboard image paste when focus is outside the textarea
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "TEXTAREA" || target.tagName === "INPUT" || target.isContentEditable)
+      ) {
+        return;
+      }
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (files.length > 0) void uploadFiles(files);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [uploadFiles]);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
 
   const submit = () => {
     if (!canSend) return;
@@ -285,13 +496,21 @@ export default function Composer({
                   key={a.id}
                   className="inline-flex max-w-[220px] items-center gap-1.5 rounded-xl border border-line/80 bg-canvas/70 px-2.5 py-1.5 text-xs"
                 >
-                  {a.kind === "image" && a.url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={a.url} alt={a.name} className="h-5 w-5 rounded-md object-cover" />
-                  ) : (
-                    <PaperclipIcon className="h-3 w-3 shrink-0 text-muted" />
-                  )}
-                  <span className="truncate">{a.name}</span>
+                  <button
+                    type="button"
+                    title="첨부 미리보기"
+                    onClick={() => setPreview(a)}
+                    className="flex min-w-0 items-center gap-1.5 text-left"
+                  >
+                    {a.kind === "image" && a.url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={a.url} alt={a.name} className="h-5 w-5 rounded-md object-cover" />
+                    ) : (
+                      <PaperclipIcon className="h-3 w-3 shrink-0 text-muted" />
+                    )}
+                    <span className="truncate">{a.name}</span>
+                    {a.truncated ? <span className="shrink-0 text-[9px] text-muted">(일부)</span> : null}
+                  </button>
                   <button
                     type="button"
                     title="첨부 삭제"
@@ -307,6 +526,7 @@ export default function Composer({
           ) : null}
           {uploading > 0 ? <p className="px-2 pb-1 text-[11px] text-muted">파일 읽는 중…</p> : null}
           {uploadError ? <p className="px-2 pb-1 text-[11px] text-danger">{uploadError}</p> : null}
+          {listening ? <p className="px-2 pb-1 text-[11px] text-accent">🎙 음성 듣는 중… 다시 누르면 중지</p> : null}
           {selectedSkills.length > 0 ? (
             <div className="flex flex-wrap gap-1.5 px-1.5 pb-1.5 pt-0.5">
               {selectedSkills.map((skill) => (
@@ -340,6 +560,13 @@ export default function Composer({
                 submit();
               }
             }}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files ?? []);
+              if (files.length > 0) {
+                e.preventDefault();
+                void uploadFiles(files);
+              }
+            }}
             rows={1}
             placeholder={disabled ? "먼저 모델을 선택하세요" : "메시지를 입력하세요… (파일은 끌어다 놓아도 됩니다)"}
             className="max-h-[220px] min-h-[44px] w-full resize-none bg-transparent px-2.5 py-2.5 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted/75"
@@ -365,6 +592,27 @@ export default function Composer({
                 className="flex h-8 w-8 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-ink"
               >
                 <PaperclipIcon className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                title={listening ? "음성 입력 중지" : "음성 입력 (한국어)"}
+                aria-label="음성 입력"
+                aria-pressed={listening}
+                onClick={toggleVoice}
+                className={`flex h-8 w-8 items-center justify-center rounded-xl transition-colors hover:bg-surface-2 hover:text-ink ${
+                  listening ? "bg-accent/10 text-accent" : "text-muted"
+                }`}
+              >
+                <MicIcon className={`h-4 w-4 ${listening ? "animate-pulse" : ""}`} />
+              </button>
+              <button
+                type="button"
+                title="화면 캡처 (⌘⇧S)"
+                aria-label="화면 캡처"
+                onClick={() => void captureScreen()}
+                className="flex h-8 w-8 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+              >
+                <CameraIcon className="h-4 w-4" />
               </button>
               <button
                 type="button"
@@ -448,8 +696,54 @@ export default function Composer({
             )}
           </div>
         </form>
+        {preview ? (
+          <div className="fixed inset-0 z-[75] flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-black/45 backdrop-blur-sm" onClick={() => setPreview(null)} aria-hidden />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="첨부 미리보기"
+              className="fade-up relative z-10 flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-line/80 bg-surface shadow-[0_40px_120px_-30px_rgba(0,0,0,0.55)]"
+            >
+              <div className="flex items-center gap-2 border-b border-line/70 px-4 py-3">
+                <PaperclipIcon className="h-3.5 w-3.5 text-muted" />
+                <p className="min-w-0 flex-1 truncate text-[12.5px] font-medium">{preview.name}</p>
+                {preview.size ? (
+                  <span className="shrink-0 text-[10px] text-muted">{Math.max(1, Math.round(preview.size / 1024))}KB</span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setPreview(null)}
+                  aria-label="미리보기 닫기"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink"
+                >
+                  <XIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-auto p-4">
+                {preview.kind === "image" && preview.url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={preview.url} alt={preview.name} className="mx-auto max-h-[62vh] rounded-xl object-contain" />
+                ) : (
+                  <>
+                    {preview.truncated ? (
+                      <p className="mb-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] text-amber-700 dark:text-amber-400">
+                        문서가 길어 앞부분만 첨부되었습니다. (최대 20만 자)
+                      </p>
+                    ) : null}
+                    <pre className="max-h-[62vh] overflow-auto whitespace-pre-wrap rounded-xl border border-line/70 bg-canvas/60 p-3 font-mono text-[11px] leading-relaxed">
+                      {preview.preview || preview.text || "(내용 없음)"}
+                    </pre>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : null}
         <p className="mt-2.5 text-center text-[10.5px] tracking-[0.01em] text-muted/80">
           Enter 전송 <span className="mx-1 text-muted/40">·</span> Shift+Enter 줄바꿈{" "}
+          <span className="mx-1 text-muted/40">·</span> ⌘⇧S 화면 캡처{" "}
+          <span className="mx-1 text-muted/40">·</span> 파일 붙여넣기/드래그{" "}
           <span className="mx-1 text-muted/40">·</span> 대화는 이 컴퓨터에만 저장됩니다
         </p>
       </div>

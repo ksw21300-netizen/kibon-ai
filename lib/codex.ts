@@ -52,6 +52,8 @@ export type CodexStreamOptions = {
   imageEndpoint: string;
   imageModel: string;
   lastImage?: string;
+  cwd?: string;
+  sessionId?: string;
   signal: AbortSignal;
   onDelta: (delta: string) => void;
   onReasoning: (delta: string) => void;
@@ -294,6 +296,8 @@ function buildServerArgs(opts: CodexStreamOptions, status: CodexStatus): string[
       `KIBON_IMAGE_ENDPOINT=${tomlString(opts.imageEndpoint)}`,
       `KIBON_IMAGE_MODEL=${tomlString(opts.imageModel)}`,
       `KIBON_LAST_IMAGE=${tomlString(opts.lastImage ?? "")}`,
+      `KIBON_WORKING_DIR=${tomlString(opts.cwd ?? "")}`,
+      `KIBON_SESSION_ID=${tomlString(opts.sessionId ?? "")}`,
     ].join(",");
     args.push(
       "-c",
@@ -365,7 +369,7 @@ export async function runCodexStreaming(opts: CodexStreamOptions): Promise<Codex
   const input = buildCodexInputItems(opts.messages, opts.uploadsDir);
   const args = buildServerArgs(opts, status);
   const developerInstructions = opts.toolsEnabled
-    ? "사용 가능한 kibon 도구(calculate, get_current_time, read_file, list_directory, edit_image)는 필요할 때 적극적으로 사용하세요. 도구 호출 결과는 최종 답변에 반영하세요."
+    ? "사용 가능한 kibon 도구(calculate, get_current_time, read_file, list_directory, write_file, run_command, edit_image)는 필요할 때 적극적으로 사용하세요. 도구 호출 결과는 최종 답변에 반영하세요."
     : "도구를 호출하지 말고 대화 내용만으로 답변하세요.";
 
   return new Promise<CodexStreamResult>((resolve) => {
@@ -725,7 +729,7 @@ export async function runCodexStreaming(opts: CodexStreamOptions): Promise<Codex
           {
             model: slug,
             modelProvider: "openai",
-            cwd: process.cwd(),
+            cwd: opts.cwd || process.cwd(),
             approvalPolicy: "never",
             sandbox: "read-only",
             ephemeral: true,

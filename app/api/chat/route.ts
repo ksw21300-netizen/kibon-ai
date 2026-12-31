@@ -15,15 +15,24 @@ import { trimHistory } from "@/lib/context";
 import { db, schema } from "@/lib/db";
 import { searchKnowledge } from "@/lib/rag";
 import {
+  AUTO_MODEL_ID,
   RESPONSE_STYLES,
   isClaudeSubscriptionModel,
   isCodexSubscriptionModel,
   isHermesModel,
+  modelDisplayName,
   type MessageMeta,
   type Settings,
   type ToolTrace,
   type Usage,
 } from "@/lib/types";
+import { buildMemoriesPrompt } from "@/lib/memory";
+import { readAgentsMd, resolveWorkingDir } from "@/lib/workspace";
+import { getServerSettings, type ServerSettings } from "@/lib/server-settings";
+import { gateToolExecution } from "@/lib/approvals";
+import { logToolRun } from "@/lib/tool-logs";
+import { logUsageEvent } from "@/lib/usage";
+import { notifyChatComplete } from "@/lib/notify";
 import { getAppToolDefinitions, runAppTool } from "@/lib/app-tools";
 import { buildSkillsPrompt, loadSkills } from "@/lib/skills";
 import { rememberAppOrigin } from "@/lib/app-origin";
@@ -73,12 +82,17 @@ type ChatBody = {
   imageModel?: string;
   fromMessageId?: number | null;
   editMessage?: boolean;
+  /** Optional working folder (absolute path) for this chat. */
+  workingDir?: string | null;
+  /** Where the chat was started from (chat, loop, telegram, slack, ...). */
+  source?: string;
 };
 
 const builtinToolDefs: ChatCompletionTool[] = TOOL_DEFINITIONS as unknown as ChatCompletionTool[];
 
 export async function POST(request: Request) {
   rememberAppOrigin(request);
+  const requestStartedAt = Date.now();
   let body: ChatBody;
   try {
     body = (await request.json()) as ChatBody;
@@ -127,6 +141,23 @@ export async function POST(request: Request) {
   const imageBackend: "filter" | "local" = body.imageBackend === "local" ? "local" : "filter";
   const imageEndpoint = String(body.imageEndpoint ?? "").trim();
   const imageModel = String(body.imageModel ?? "").trim();
+  const source = String(body.source ?? "chat").trim() || "chat";
+  const serverSettings = getServerSettings();
+  let requestedWorkingDir: string | null | undefined;
+  if (body.workingDir === undefined) {
+    requestedWorkingDir = undefined;
+  } else if (typeof body.workingDir === "string" && body.workingDir.trim()) {
+    try {
+      requestedWorkingDir = resolveWorkingDir(body.workingDir);
+    } catch (error) {
+      return Response.json(
+        { error: error instanceof Error ? error.message : "작업 폴더를 찾을 수 없습니다." },
+        { status: 400 },
+      );
+    }
+  } else {
+    requestedWorkingDir = null;
+  }
 
   // ---- session + user message ----
   const now = new Date();
@@ -134,6 +165,8 @@ export async function POST(request: Request) {
   let created = false;
   let previousModel: string | null = null;
   let existingHermesSessionId: string | null = null;
+  let sessionTitle = makeTitle(last.content);
+  let workingDir: string | null = requestedWorkingDir === undefined ? null : requestedWorkingDir;
 
   if (sessionId) {
     const found = db.select().from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get();
@@ -142,6 +175,8 @@ export async function POST(request: Request) {
     } else {
       previousModel = found.model;
       existingHermesSessionId = found.hermesSessionId ?? null;
+      sessionTitle = found.title || sessionTitle;
+      if (requestedWorkingDir === undefined) workingDir = found.workingDir ?? null;
     }
   }
   if (!sessionId) {
@@ -150,10 +185,11 @@ export async function POST(request: Request) {
     db.insert(schema.sessions)
       .values({
         id: sessionId,
-        title: makeTitle(last.content),
+        title: sessionTitle,
         model,
         system,
         temperature,
+        workingDir,
         createdAt: now,
         updatedAt: now,
       })
@@ -196,6 +232,7 @@ export async function POST(request: Request) {
       model,
       system,
       temperature,
+      workingDir,
       updatedAt: now,
       ...(hermesPrimary ? { hermesSessionId: carryHermesSessionId } : {}),
     })
@@ -254,6 +291,23 @@ export async function POST(request: Request) {
     }
   }
 
+  if (workingDir) {
+    const folderNote = `현재 작업 폴더(working directory)는 ${workingDir} 입니다. 파일 읽기/쓰기와 명령 실행 도구는 이 폴더를 기준으로 동작합니다.`;
+    systemPrompt = systemPrompt ? `${systemPrompt}\n\n${folderNote}` : folderNote;
+    hermesExtraParts.push(folderNote);
+    const agentsMd = readAgentsMd(workingDir);
+    if (agentsMd) {
+      const agentsPrompt = `[AGENTS.md — 작업 폴더 지침]\n${agentsMd}`;
+      systemPrompt = systemPrompt ? `${systemPrompt}\n\n${agentsPrompt}` : agentsPrompt;
+      hermesExtraParts.push(agentsPrompt);
+    }
+  }
+  const memoriesPrompt = buildMemoriesPrompt({ sessionId, workingDir });
+  if (memoriesPrompt) {
+    systemPrompt = systemPrompt ? `${systemPrompt}\n\n${memoriesPrompt}` : memoriesPrompt;
+    hermesExtraParts.push(memoriesPrompt);
+  }
+
   const hermesExtras = hermesExtraParts.join("\n\n");
 
   if (messages.some((m) => m.content.includes("](/api/uploads/"))) {
@@ -291,8 +345,20 @@ export async function POST(request: Request) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let closed = false;
+      let primaryDone: { content: string; model: string } | null = null;
       const send = (payload: Record<string, unknown>) => {
         if (closed) return;
+        if (
+          payload.type === "done" &&
+          payload.stream === 0 &&
+          typeof payload.content === "string" &&
+          payload.content.trim()
+        ) {
+          primaryDone = {
+            content: payload.content,
+            model: typeof payload.model === "string" ? payload.model : model,
+          };
+        }
         try {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
         } catch {
@@ -306,9 +372,13 @@ export async function POST(request: Request) {
       const appUrl = process.env.KIBON_APP_URL || new URL(request.url).origin;
 
       let toolDefs: ChatCompletionTool[] = builtinToolDefs;
-      const anyModelTools = modelList.some(
-        (m) => toolsEnabled && (!toolsModels || toolsModels.includes(m)),
-      );
+      const modelAllowsTools = (requested: string, candidate?: string) =>
+        toolsEnabled &&
+        (!toolsModels ||
+          requested === AUTO_MODEL_ID ||
+          toolsModels.includes(requested) ||
+          (candidate ? toolsModels.includes(candidate) : false));
+      const anyModelTools = modelList.some((m) => modelAllowsTools(m));
       if (anyModelTools) {
         try {
           toolDefs = (await getAppToolDefinitions()) as unknown as ChatCompletionTool[];
@@ -317,45 +387,122 @@ export async function POST(request: Request) {
         }
       }
 
-      const tasks = modelList.map((m, streamIndex) => {
-        const modelToolsEnabled = toolsEnabled && (!toolsModels || toolsModels.includes(m));
-        const args: RunArgs = {
-          client,
-          model: m,
-          streamIndex,
-          request,
-          send,
-          sessionId: sessionId as string,
-          created,
-          baseUrl,
-          apiKey,
-          systemPrompt,
-          trimmedMessages: trimmedResult.messages,
-          visionSet,
-          visionHelperModel,
-          lastImage,
-          temperature,
-          maxTokens,
-          toolsEnabled: modelToolsEnabled,
-          ollama,
-          keepAlive,
-          imageBackend,
-          imageEndpoint,
-          imageModel,
-          sources,
-          trimmed,
-          appUrl,
-          toolDefs,
-          hermesResumeId: m === model && hermesPrimary ? carryHermesSessionId : null,
-          hermesExtras,
-        };
-        if (isHermesModel(m)) return runHermesModel(args);
-        if (isClaudeSubscriptionModel(m)) return runClaudeModel(args);
-        if (isCodexSubscriptionModel(m)) return runCodexModel(args);
-        return runModel(args);
+      const hasAttachments = last.content.includes("](/api/uploads/");
+      const candidateListFor = (m: string) => resolveModelCandidates(m, last.content, hasAttachments, serverSettings);
+
+      const tasks = modelList.map(async (m, streamIndex) => {
+        const candidates = candidateListFor(m);
+        let previousLabel = "";
+        for (let attempt = 0; attempt < candidates.length; attempt++) {
+          const candidate = candidates[attempt];
+          const modelToolsEnabled = modelAllowsTools(m, candidate);
+          const attemptSend = (payload: Record<string, unknown>) => send(payload);
+          const args: RunArgs = {
+            client,
+            model: candidate,
+            streamIndex,
+            request,
+            send: attemptSend,
+            sessionId: sessionId as string,
+            created,
+            baseUrl,
+            apiKey,
+            systemPrompt,
+            trimmedMessages: trimmedResult.messages,
+            visionSet,
+            visionHelperModel,
+            lastImage,
+            temperature,
+            maxTokens,
+            toolsEnabled: modelToolsEnabled,
+            ollama,
+            keepAlive,
+            imageBackend,
+            imageEndpoint,
+            imageModel,
+            sources,
+            trimmed,
+            appUrl,
+            toolDefs,
+            hermesResumeId: candidate === model && hermesPrimary ? carryHermesSessionId : null,
+            hermesExtras,
+            workingDir,
+            workingRoot: workingDir || process.cwd(),
+            source,
+          };
+
+          if (attempt > 0) {
+            send({
+              type: "notice",
+              message: `${previousLabel} 실패 → ${modelDisplayName(candidate)}로 자동 전환합니다…`,
+            });
+          }
+          send({
+            type: "route",
+            stream: streamIndex,
+            requested: m,
+            model: candidate,
+            attempt,
+            fallback: attempt > 0,
+          });
+
+          // Buffer early events so a failed attempt (before any text/tool output) can fall back cleanly.
+          let committed = false;
+          const buffered: Record<string, unknown>[] = [];
+          const emit = (payload: Record<string, unknown>) => {
+            if (committed) {
+              send(payload);
+              return;
+            }
+            if (
+              (payload.type === "delta" && typeof payload.delta === "string" && payload.delta.length > 0) ||
+              payload.type === "tool" ||
+              (payload.type === "done" && typeof payload.content === "string" && payload.content.trim().length > 0)
+            ) {
+              committed = true;
+              for (const item of buffered) send(item);
+              buffered.length = 0;
+              send(payload);
+              return;
+            }
+            buffered.push(payload);
+          };
+          args.send = emit;
+
+          if (isHermesModel(candidate)) await runHermesModel(args);
+          else if (isClaudeSubscriptionModel(candidate)) await runClaudeModel(args);
+          else if (isCodexSubscriptionModel(candidate)) await runCodexModel(args);
+          else await runModel(args);
+
+          if (committed) break;
+          if (attempt < candidates.length - 1 && !request.signal.aborted) {
+            previousLabel = modelDisplayName(candidate);
+            continue;
+          }
+          // Last attempt (or client aborted): flush whatever happened (done/error) so the UI is informed.
+          for (const item of buffered) send(item);
+          break;
+        }
       });
 
       await Promise.all(tasks);
+      if (
+        primaryDone &&
+        !request.signal.aborted &&
+        source !== "loop" &&
+        source !== "telegram" &&
+        source !== "slack" &&
+        source !== "bot"
+      ) {
+        const doneInfo = primaryDone as { content: string; model: string };
+        void notifyChatComplete({
+          sessionTitle,
+          model: doneInfo.model,
+          preview: doneInfo.content,
+          durationMs: Date.now() - requestStartedAt,
+          sessionId: sessionId as string,
+        }).catch((error) => console.warn("[chat] notify failed:", error instanceof Error ? error.message : error));
+      }
       closed = true;
       try {
         controller.close();
@@ -404,6 +551,9 @@ type RunArgs = {
   toolDefs: ChatCompletionTool[];
   hermesResumeId: string | null;
   hermesExtras: string;
+  workingDir: string | null;
+  workingRoot: string;
+  source: string;
 };
 
 async function runModel(args: RunArgs): Promise<void> {
@@ -540,8 +690,33 @@ async function runModel(args: RunArgs): Promise<void> {
           });
           continue;
         }
+        const gate = await gateToolExecution({
+          sessionId: args.sessionId,
+          toolName: call.name,
+          args: call.arguments,
+          signal: request.signal,
+        });
+        if (!gate.approved) {
+          const rejected = "사용자가 도구 실행을 승인하지 않았습니다.";
+          seenToolCalls.set(signature, rejected);
+          const trace: ToolTrace = { name: call.name, args: call.arguments, result: rejected };
+          tools.push(trace);
+          send({ type: "tool", stream: streamIndex, tool: trace });
+          logToolRun({
+            sessionId: args.sessionId,
+            toolName: call.name,
+            args: call.arguments,
+            result: rejected,
+            approved: false,
+            source: args.source,
+          });
+          working.push({ role: "tool", tool_call_id: call.id, content: rejected });
+          continue;
+        }
         const run = await runAppTool(call.name, call.arguments, {
-          root: process.cwd(),
+          root: args.workingRoot,
+          sessionId: args.sessionId,
+          source: args.source,
           uploadsDir: UPLOADS_DIR,
           imageBackend: args.imageBackend,
           imageEndpoint: args.imageEndpoint,
@@ -552,6 +727,14 @@ async function runModel(args: RunArgs): Promise<void> {
         const trace: ToolTrace = { name: call.name, args: run.args, result: run.result.slice(0, 4000) };
         tools.push(trace);
         send({ type: "tool", stream: streamIndex, tool: trace });
+        logToolRun({
+          sessionId: args.sessionId,
+          toolName: call.name,
+          args: run.args,
+          result: run.result,
+          approved: true,
+          source: args.source,
+        });
         working.push({ role: "tool", tool_call_id: call.id, content: run.result.slice(0, 8000) });
       }
       if (duplicated) {
@@ -609,6 +792,7 @@ async function runModel(args: RunArgs): Promise<void> {
     sessionId: args.sessionId,
     created: args.created,
     messageId,
+    model,
     content,
     meta,
     ...(partial ? { partial: true } : {}),
@@ -633,6 +817,15 @@ async function runModel(args: RunArgs): Promise<void> {
     }
     send({ type: "error", stream: streamIndex, error: message });
   }
+  logUsageEvent({
+    sessionId: args.sessionId,
+    model,
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    ms: Date.now() - startedAt,
+    source: args.source,
+    error: failedError ?? (content.trim() ? null : "빈 답변"),
+  });
 }
 
 async function finalizeSubscriptionModel(
@@ -667,6 +860,7 @@ async function finalizeSubscriptionModel(
     sessionId: args.sessionId,
     created: args.created,
     messageId,
+    model,
     content: finalContent,
     meta,
     ...(partial ? { partial: true } : {}),
@@ -682,6 +876,15 @@ async function finalizeSubscriptionModel(
       error: failedError ?? emptyMessage,
     });
   }
+  logUsageEvent({
+    sessionId: args.sessionId,
+    model,
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    ms: Date.now() - startedAt,
+    source: args.source,
+    error: failedError ?? (finalContent.trim() ? null : emptyMessage),
+  });
 }
 
 async function runClaudeModel(args: RunArgs): Promise<void> {
@@ -707,10 +910,21 @@ async function runClaudeModel(args: RunArgs): Promise<void> {
     imageEndpoint: args.imageEndpoint,
     imageModel: args.imageModel,
     lastImage: args.lastImage,
+    cwd: args.workingDir || process.cwd(),
+    sessionId: args.sessionId,
     signal: request.signal,
     onDelta: (delta) => send({ type: "delta", stream: streamIndex, delta }),
     onReasoning: (delta) => send({ type: "reasoning", stream: streamIndex, delta }),
-    onTool: (tool) => send({ type: "tool", stream: streamIndex, tool }),
+    onTool: (tool) => {
+      send({ type: "tool", stream: streamIndex, tool });
+      logToolRun({
+        sessionId: args.sessionId,
+        toolName: tool.name,
+        args: tool.args,
+        result: tool.result,
+        source: args.source,
+      });
+    },
   });
 
   if (result.promptTokens) usage.promptTokens = result.promptTokens;
@@ -746,9 +960,19 @@ async function runHermesModel(args: RunArgs): Promise<void> {
     prompt,
     resumeId: args.hermesResumeId,
     imagePath,
+    cwd: args.workingDir || undefined,
     signal: request.signal,
     onDelta: (delta) => send({ type: "delta", stream: streamIndex, delta }),
-    onTool: (tool) => send({ type: "tool", stream: streamIndex, tool }),
+    onTool: (tool) => {
+      send({ type: "tool", stream: streamIndex, tool });
+      logToolRun({
+        sessionId: args.sessionId,
+        toolName: tool.name,
+        args: tool.args,
+        result: tool.result,
+        source: args.source,
+      });
+    },
   });
 
   if (result.promptTokens) usage.promptTokens = result.promptTokens;
@@ -796,10 +1020,21 @@ async function runCodexModel(args: RunArgs): Promise<void> {
     imageEndpoint: args.imageEndpoint,
     imageModel: args.imageModel,
     lastImage: args.lastImage,
+    cwd: args.workingDir || process.cwd(),
+    sessionId: args.sessionId,
     signal: request.signal,
     onDelta: (delta) => send({ type: "delta", stream: streamIndex, delta }),
     onReasoning: (delta) => send({ type: "reasoning", stream: streamIndex, delta }),
-    onTool: (tool) => send({ type: "tool", stream: streamIndex, tool }),
+    onTool: (tool) => {
+      send({ type: "tool", stream: streamIndex, tool });
+      logToolRun({
+        sessionId: args.sessionId,
+        toolName: tool.name,
+        args: tool.args,
+        result: tool.result,
+        source: args.source,
+      });
+    },
   });
 
   if (result.promptTokens) usage.promptTokens = result.promptTokens;
@@ -1164,6 +1399,41 @@ function makeTitle(text: string): string {
     .trim()
     .slice(0, 40);
   return title || "새 대화";
+}
+
+function resolveModelCandidates(
+  requested: string,
+  lastUserContent: string,
+  hasAttachments: boolean,
+  settings: ServerSettings,
+): string[] {
+  const routing = settings.routing;
+  const unique = (list: string[]) => {
+    const out: string[] = [];
+    for (const item of list) {
+      const id = String(item ?? "").trim();
+      if (id && !out.includes(id)) out.push(id);
+    }
+    return out.slice(0, 5);
+  };
+  if (requested === AUTO_MODEL_ID) {
+    const complex = isComplexRequest(lastUserContent, hasAttachments);
+    const primary = routing.enabled ? (complex ? routing.preferredModel : routing.localModel) : routing.preferredModel;
+    return unique([primary, ...routing.fallbackModels, routing.preferredModel, routing.localModel]);
+  }
+  if (!routing.enabled) return [requested];
+  const known = new Set([routing.preferredModel, routing.localModel, ...routing.fallbackModels]);
+  if (!known.has(requested)) return [requested];
+  return unique([requested, ...routing.fallbackModels]);
+}
+
+function isComplexRequest(text: string, hasAttachments: boolean): boolean {
+  if (hasAttachments) return true;
+  if (text.length > 220) return true;
+  if (/```|\b(function|class|const|let|import|export|refactor|debug|fix|bug|error|api|sql|react|typescript|python)\b/i.test(text)) {
+    return true;
+  }
+  return /코드|함수|리팩터|리팩토링|버그|에러|구현|설계|아키텍처|분석|테스트|번역|요약|작성해|고쳐|수정해|만들어/.test(text);
 }
 
 function friendlyError(message: string): string {

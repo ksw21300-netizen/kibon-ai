@@ -52,6 +52,8 @@ export type ClaudeStreamOptions = {
   imageEndpoint: string;
   imageModel: string;
   lastImage?: string;
+  cwd?: string;
+  sessionId?: string;
   signal: AbortSignal;
   onDelta: (delta: string) => void;
   onReasoning: (delta: string) => void;
@@ -237,6 +239,8 @@ function buildMcpConfig(opts: ClaudeStreamOptions): string {
           KIBON_IMAGE_ENDPOINT: opts.imageEndpoint,
           KIBON_IMAGE_MODEL: opts.imageModel,
           KIBON_LAST_IMAGE: opts.lastImage ?? "",
+          KIBON_WORKING_DIR: opts.cwd ?? "",
+          KIBON_SESSION_ID: opts.sessionId ?? "",
         },
       },
     },
@@ -248,6 +252,8 @@ const KIBON_MCP_TOOLS = [
   "mcp__kibon__calculate",
   "mcp__kibon__read_file",
   "mcp__kibon__list_directory",
+  "mcp__kibon__write_file",
+  "mcp__kibon__run_command",
   "mcp__kibon__edit_image",
 ].join(",");
 
@@ -316,7 +322,7 @@ export async function runClaudeStreaming(opts: ClaudeStreamOptions): Promise<Cla
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(cliPath, args, {
-        cwd: process.cwd(),
+        cwd: opts.cwd || process.cwd(),
         env: { ...process.env },
         stdio: ["pipe", "pipe", "pipe"],
       });
