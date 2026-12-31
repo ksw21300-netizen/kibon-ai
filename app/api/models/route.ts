@@ -1,12 +1,15 @@
 import OpenAI from "openai";
 import { listClaudeModels } from "@/lib/claude";
+import { listCodexModels } from "@/lib/codex";
 import { DEFAULT_BASE_URL, type ModelInfo } from "@/lib/types";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const baseUrl = (url.searchParams.get("baseUrl") || DEFAULT_BASE_URL).replace(/\/+$/, "");
   const apiKey = url.searchParams.get("apiKey") || "ollama";
-  const claudeModels = await listClaudeModels();
+  const [claudeModels, codexModels] = await Promise.all([listClaudeModels(), listCodexModels()]);
+  const subscriptionModels = [...claudeModels, ...codexModels];
+  const subscriptionSource = claudeModels.length ? "claude" : codexModels.length ? "codex" : "ollama";
 
   // 1) Ollama native API gives richer info (size, context length, capabilities, running models)
   const root = baseUrl.replace(/\/v1$/, "");
@@ -49,10 +52,10 @@ export async function GET(request: Request) {
           embedding,
         };
       });
-      const combined = [...models, ...claudeModels];
+      const combined = [...models, ...subscriptionModels];
       return Response.json({
         models: combined,
-        source: models.length ? "ollama" : claudeModels.length ? "claude" : "ollama",
+        source: models.length ? "ollama" : subscriptionSource,
         root,
       });
     }
@@ -71,16 +74,16 @@ export async function GET(request: Request) {
         embedding: /embed|bge-m3|mxbai/i.test(m.id),
       }))
       .sort((a, b) => a.id.localeCompare(b.id));
-    const combined = [...models, ...claudeModels];
+    const combined = [...models, ...subscriptionModels];
     return Response.json({
       models: combined,
-      source: models.length ? "openai" : claudeModels.length ? "claude" : "openai",
+      source: models.length ? "openai" : subscriptionSource === "ollama" ? "openai" : subscriptionSource,
       root,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (claudeModels.length) {
-      return Response.json({ models: claudeModels, source: "claude", root });
+    if (subscriptionModels.length) {
+      return Response.json({ models: subscriptionModels, source: subscriptionSource, root });
     }
     return Response.json({ models: [], error: friendlyError(message), source: "unknown", root });
   }

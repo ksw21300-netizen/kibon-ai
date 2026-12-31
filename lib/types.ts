@@ -74,7 +74,7 @@ export type Settings = {
   imageModel: string;
 };
 
-export type ModelProvider = "ollama" | "openai" | "claude";
+export type ModelProvider = "ollama" | "openai" | "claude" | "codex";
 
 export type ModelInfo = {
   id: string;
@@ -125,8 +125,43 @@ export function isClaudeSubscriptionModel(id?: string | null): boolean {
   return Boolean(id && Object.prototype.hasOwnProperty.call(CLAUDE_MODEL_ALIASES, id));
 }
 
+/**
+ * ChatGPT Codex models served through the locally signed-in Codex CLI (ChatGPT account).
+ * App model ids are `codex-<codex model slug>` so the provider is known from the id alone.
+ */
+export const CODEX_MODEL_PREFIX = "codex-";
+
+const CODEX_MODEL_LABELS: Record<string, string> = {
+  "gpt-6-luna": "Codex GPT-6-Luna",
+  "gpt-5.6-luna": "Codex GPT-5.6-Luna",
+  "gpt-6.3-astra": "Codex GPT-6.3-Astra",
+  "gpt-6.2-sol": "Codex GPT-6.2-Sol",
+  "gpt-6.2-astra": "Codex GPT-6.2-Astra",
+  "gpt-6-astra": "Codex GPT-6-Astra",
+  "gpt-6.1-sol": "Codex GPT-6.1-Sol",
+  "gpt-6.1-terra": "Codex GPT-6.1 Terra",
+  "gpt-6-sol": "Codex GPT-6-Sol",
+  "gpt-5.6-sol": "Codex GPT-5.6-Sol",
+  "gpt-5.6-terra": "Codex GPT-5.6-Terra",
+  "gpt-5.5": "Codex GPT-5.5",
+};
+
+export function isCodexSubscriptionModel(id?: string | null): boolean {
+  return Boolean(id && id.startsWith(CODEX_MODEL_PREFIX) && id.length > CODEX_MODEL_PREFIX.length);
+}
+
+export function codexModelSlug(id: string): string {
+  return id.startsWith(CODEX_MODEL_PREFIX) ? id.slice(CODEX_MODEL_PREFIX.length) : id;
+}
+
+export function codexModelDisplayName(slug: string, displayName?: string): string {
+  const name = displayName?.trim() || CODEX_MODEL_LABELS[slug] || slug;
+  return /^codex\b/i.test(name) ? name : `Codex ${name}`;
+}
+
 export function modelDisplayName(id?: string | null): string {
   if (!id) return "";
+  if (isCodexSubscriptionModel(id)) return codexModelDisplayName(codexModelSlug(id));
   return CLAUDE_MODELS.find((m) => m.id === id)?.label ?? id;
 }
 

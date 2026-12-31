@@ -17,6 +17,12 @@ type ClaudeStatusInfo = {
   authMethod: string | null;
 };
 
+type CodexStatusInfo = {
+  installed: boolean;
+  loggedIn: boolean;
+  authMethod: string | null;
+};
+
 const CAP_LABELS: Record<string, string> = {
   tools: "도구",
   vision: "이미지",
@@ -44,27 +50,46 @@ export default function ModelManager({ models, onRefresh }: Props) {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [claudeStatus, setClaudeStatus] = useState<ClaudeStatusInfo | null>(null);
   const [claudeFailed, setClaudeFailed] = useState(false);
+  const [codexStatus, setCodexStatus] = useState<CodexStatusInfo | null>(null);
+  const [codexFailed, setCodexFailed] = useState(false);
 
-  const loadClaudeStatus = useCallback(async () => {
-    try {
-      const res = await fetch("/api/claude/status", { cache: "no-store" });
-      if (!res.ok) throw new Error("status failed");
-      const data = (await res.json()) as ClaudeStatusInfo;
-      setClaudeStatus(data);
-      setClaudeFailed(false);
-    } catch {
+  const loadSubscriptionStatuses = useCallback(async () => {
+    const [claudeRes, codexRes] = await Promise.allSettled([
+      fetch("/api/claude/status", { cache: "no-store" }),
+      fetch("/api/codex/status", { cache: "no-store" }),
+    ]);
+
+    if (claudeRes.status === "fulfilled" && claudeRes.value.ok) {
+      try {
+        setClaudeStatus((await claudeRes.value.json()) as ClaudeStatusInfo);
+        setClaudeFailed(false);
+      } catch {
+        setClaudeFailed(true);
+      }
+    } else {
       setClaudeFailed(true);
+    }
+
+    if (codexRes.status === "fulfilled" && codexRes.value.ok) {
+      try {
+        setCodexStatus((await codexRes.value.json()) as CodexStatusInfo);
+        setCodexFailed(false);
+      } catch {
+        setCodexFailed(true);
+      }
+    } else {
+      setCodexFailed(true);
     }
   }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadClaudeStatus();
-  }, [loadClaudeStatus]);
+    void loadSubscriptionStatuses();
+  }, [loadSubscriptionStatuses]);
 
   const refreshAll = () => {
     onRefresh();
-    void loadClaudeStatus();
+    void loadSubscriptionStatuses();
   };
 
   const pull = async () => {
@@ -153,6 +178,16 @@ export default function ModelManager({ models, onRefresh }: Props) {
           ? { label: "로그인 필요", cls: "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300" }
           : { label: "CLI 없음", cls: "border-line bg-surface-2 text-muted" };
 
+  const codexBadge = codexFailed
+    ? { label: "확인 불가", cls: "border-line bg-surface-2 text-muted" }
+    : !codexStatus
+      ? { label: "확인 중…", cls: "border-line bg-surface-2 text-muted" }
+      : codexStatus.loggedIn
+        ? { label: "연결됨", cls: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" }
+        : codexStatus.installed
+          ? { label: "로그인 필요", cls: "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300" }
+          : { label: "CLI 없음", cls: "border-line bg-surface-2 text-muted" };
+
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border border-line/80 bg-canvas/60 p-4">
@@ -185,6 +220,35 @@ export default function ModelManager({ models, onRefresh }: Props) {
         ) : null}
       </div>
 
+      <div className="rounded-2xl border border-line/80 bg-canvas/60 p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium">ChatGPT Codex (Codex CLI)</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              이 컴퓨터에 로그인된 ChatGPT 계정의 Codex CLI를 그대로 사용합니다. 모델 선택에서 Codex GPT 모델을
+              고르면 ChatGPT 계정으로 답변합니다.
+            </p>
+          </div>
+          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${codexBadge.cls}`}>
+            {codexBadge.label}
+          </span>
+        </div>
+        {codexStatus?.loggedIn ? (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+            {codexStatus.authMethod === "apikey" ? "API 키" : "ChatGPT 계정"} 연결됨 · 스트리밍 · 이미지 인식 · 앱 도구를
+            그대로 사용할 수 있습니다.
+          </p>
+        ) : codexStatus?.installed && !codexFailed ? (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+            터미널에서 <code>codex login</code>을 실행해 ChatGPT 계정으로 로그인한 뒤 새로고침하세요.
+          </p>
+        ) : codexStatus && !codexStatus.installed && !codexFailed ? (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+            Codex CLI가 필요합니다. Codex CLI를 설치한 뒤 <code>codex login</code>으로 로그인하세요.
+          </p>
+        ) : null}
+      </div>
+
       <div className="flex items-center justify-between">
         <p className="text-[13px] font-medium">설치된 모델 ({models.length})</p>
         <button
@@ -204,27 +268,41 @@ export default function ModelManager({ models, onRefresh }: Props) {
         <ul className="space-y-1.5">
           {models.map((m) => {
             const isClaude = m.provider === "claude";
+            const isCodex = m.provider === "codex";
+            const isSubscription = isClaude || isCodex;
             return (
               <li key={m.id} className="flex items-center gap-2 rounded-2xl border border-line/80 bg-canvas/60 px-3 py-2">
                 <span
-                  title={isClaude ? "Claude 구독 모델" : m.running ? "메모리에 로드됨" : "메모리에 없음"}
+                  title={
+                    isClaude
+                      ? "Claude 구독 모델"
+                      : isCodex
+                        ? "ChatGPT Codex 모델"
+                        : m.running
+                          ? "메모리에 로드됨"
+                          : "메모리에 없음"
+                  }
                   className={`h-2 w-2 shrink-0 rounded-full ${
-                    isClaude ? "bg-accent" : m.running ? "bg-emerald-500" : "bg-line"
+                    isSubscription ? "bg-accent" : m.running ? "bg-emerald-500" : "bg-line"
                   }`}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <p className="truncate text-xs font-medium">{modelDisplayName(m.id)}</p>
+                    <p className="truncate text-xs font-medium">{m.label ?? modelDisplayName(m.id)}</p>
                     {isClaude ? (
                       <span className="shrink-0 rounded-md bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
                         구독
                       </span>
+                    ) : isCodex ? (
+                      <span className="shrink-0 rounded-md bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                        Codex
+                      </span>
                     ) : null}
                   </div>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-                    {isClaude ? (
+                    {isSubscription ? (
                       <span className="font-mono text-[10px]">
-                        {m.id} · Claude Code
+                        {m.id} · {isClaude ? "Claude Code" : "Codex CLI"}
                       </span>
                     ) : null}
                     {m.size ? <span>{formatBytes(m.size)}</span> : null}
@@ -237,7 +315,7 @@ export default function ModelManager({ models, onRefresh }: Props) {
                     ))}
                   </p>
                 </div>
-                {!isClaude ? (
+                {!isSubscription ? (
                   <button
                     type="button"
                     title="모델 삭제"

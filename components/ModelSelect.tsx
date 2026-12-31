@@ -22,7 +22,9 @@ export default function ModelSelect({ models, value, loading, onChange, onRefres
   const hasValue = value && models.some((m) => m.id === value);
   const showValue = value && !hasValue;
   const claudeModels = models.filter((m) => m.provider === "claude");
-  const otherModels = models.filter((m) => m.provider !== "claude");
+  const codexModels = models.filter((m) => m.provider === "codex");
+  const otherModels = models.filter((m) => m.provider !== "claude" && m.provider !== "codex");
+  const hasSubscription = claudeModels.length > 0 || codexModels.length > 0;
 
   return (
     <div className="flex items-center gap-1.5">
@@ -40,13 +42,22 @@ export default function ModelSelect({ models, value, loading, onChange, onRefres
             <optgroup label="Claude 구독 (Claude Code)">
               {claudeModels.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {modelDisplayName(m.id)}
+                  {m.label ?? modelDisplayName(m.id)}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          {codexModels.length > 0 ? (
+            <optgroup label="ChatGPT Codex (Codex CLI)">
+              {codexModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label ?? modelDisplayName(m.id)}
                 </option>
               ))}
             </optgroup>
           ) : null}
           {otherModels.length > 0 ? (
-            <optgroup label={claudeModels.length > 0 ? "로컬 · 기타 모델" : "모델"}>
+            <optgroup label={hasSubscription ? "로컬 · 기타 모델" : "모델"}>
               {otherModels.map((m) => (
                 <option key={m.id} value={m.id}>
                   {modelDisplayName(m.id)}

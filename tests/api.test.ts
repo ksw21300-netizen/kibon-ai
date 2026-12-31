@@ -511,6 +511,104 @@ describe("POST /api/chat", () => {
     expect(result.errors[0].error).toContain("도구 호출 형식");
   });
 
+  it("streams ChatGPT Codex models through the local Codex CLI", async () => {
+    const fake = path.join(tmpDir, "fake-codex.cjs");
+    const capture = path.join(tmpDir, "codex-calls.jsonl");
+    const home = path.join(tmpDir, "codex-home");
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(
+      fake,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const NL = String.fromCharCode(10);
+if (process.argv[2] === "login") {
+  process.stderr.write("Logged in using ChatGPT" + NL);
+  process.exit(0);
+}
+let buf = "";
+const send = (o) => process.stdout.write(JSON.stringify(o) + NL);
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  buf += chunk;
+  let i;
+  while ((i = buf.indexOf(NL)) !== -1) {
+    const line = buf.slice(0, i);
+    buf = buf.slice(i + 1);
+    if (!line.trim()) continue;
+    let msg;
+    try { msg = JSON.parse(line); } catch { continue; }
+    if (process.env.FAKE_CODEX_CAPTURE) fs.appendFileSync(process.env.FAKE_CODEX_CAPTURE, line + NL);
+    if (msg.method === "initialize") {
+      send({ jsonrpc: "2.0", id: msg.id, result: {} });
+    } else if (msg.method === "thread/start") {
+      send({ jsonrpc: "2.0", id: msg.id, result: { thread: { id: "th_1" } } });
+    } else if (msg.method === "turn/start") {
+      send({ jsonrpc: "2.0", id: msg.id, result: { turn: { id: "tu_1" } } });
+      const inputText = Array.isArray(msg.params && msg.params.input) ? msg.params.input.map((x) => x.text || "").join(NL) : "";
+      setImmediate(() => {
+        send({ jsonrpc: "2.0", method: "item/reasoning/summaryTextDelta", params: { threadId: "th_1", turnId: "tu_1", itemId: "rs_1", summaryIndex: 0, delta: "생각 중" } });
+        if (inputText.includes("TOOL_TEST")) {
+          send({ jsonrpc: "2.0", method: "item/completed", params: { threadId: "th_1", turnId: "tu_1", item: { type: "mcpToolCall", id: "mcp_1", server: "kibon", tool: "calculate", arguments: { expression: "1+1" }, status: "completed", result: { content: [{ type: "text", text: "2" }] }, error: null } } });
+        }
+        send({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "th_1", turnId: "tu_1", itemId: "msg_1", delta: "코덱스 " } });
+        send({ jsonrpc: "2.0", method: "item/agentMessage/delta", params: { threadId: "th_1", turnId: "tu_1", itemId: "msg_1", delta: "답변" } });
+        send({ jsonrpc: "2.0", method: "thread/tokenUsage/updated", params: { threadId: "th_1", turnId: "tu_1", tokenUsage: { total: { inputTokens: 120, cachedInputTokens: 40, outputTokens: 5 } } } });
+        send({ jsonrpc: "2.0", method: "turn/completed", params: { threadId: "th_1", turn: { id: "tu_1", status: "completed", error: null, items: [{ type: "agentMessage", id: "msg_1", text: "코덱스 답변" }] } } });
+      });
+    } else if (msg.id !== undefined) {
+      send({ jsonrpc: "2.0", id: msg.id, result: {} });
+    }
+  }
+});
+process.stdin.on("end", () => setTimeout(() => process.exit(0), 30));
+setTimeout(() => process.exit(0), 8000);
+`,
+      { mode: 0o755 },
+    );
+    const prevCli = process.env.CODEX_CLI_PATH;
+    const prevHome = process.env.CODEX_HOME;
+    const prevCapture = process.env.FAKE_CODEX_CAPTURE;
+    process.env.CODEX_CLI_PATH = fake;
+    process.env.CODEX_HOME = home;
+    process.env.FAKE_CODEX_CAPTURE = capture;
+    try {
+      const result = await postChat({
+        model: "codex-gpt-6-luna",
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        toolsEnabled: true,
+        toolsModels: ["codex-gpt-6-luna"],
+        visionModels: ["codex-gpt-6-luna"],
+        messages: [{ role: "user", content: "TOOL_TEST 안녕" }],
+      });
+
+      expect(requests.length).toBe(0);
+      expect(result.errors.length).toBe(0);
+      expect(result.deltas.map((e) => e.delta).join("")).toBe("코덱스 답변");
+      const done = result.done[0];
+      expect(done.content).toBe("코덱스 답변");
+      expect(done.meta.usage.promptTokens).toBe(120);
+      expect(done.meta.usage.completionTokens).toBe(5);
+      expect(done.meta.reasoning).toContain("생각 중");
+      expect(result.tools.length).toBe(1);
+      expect(result.tools[0].tool.name).toBe("calculate");
+      expect(result.tools[0].tool.result).toBe("2");
+      expect(done.meta.tools[0].name).toBe("calculate");
+      const calls = fs.readFileSync(capture, "utf8");
+      expect(calls).toContain('"method":"thread/start"');
+      expect(calls).toContain("TOOL_TEST 안녕");
+    } finally {
+      if (prevCli === undefined) delete process.env.CODEX_CLI_PATH;
+      else process.env.CODEX_CLI_PATH = prevCli;
+      if (prevHome === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = prevHome;
+      if (prevCapture === undefined) delete process.env.FAKE_CODEX_CAPTURE;
+      else process.env.FAKE_CODEX_CAPTURE = prevCapture;
+      fs.rmSync(fake, { force: true });
+      fs.rmSync(capture, { force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("streams Claude subscription models through the local Claude Code CLI", async () => {
     const fake = path.join(tmpDir, "fake-claude.cjs");
     fs.writeFileSync(

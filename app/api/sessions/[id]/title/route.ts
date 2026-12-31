@@ -1,9 +1,10 @@
 import { asc, eq } from "drizzle-orm";
 import OpenAI from "openai";
 import { claudeComplete, friendlyClaudeError } from "@/lib/claude";
+import { codexComplete, friendlyCodexError } from "@/lib/codex";
 import { db, schema } from "@/lib/db";
 import { toSessionInfo } from "@/lib/serialize";
-import { DEFAULT_BASE_URL, isClaudeSubscriptionModel } from "@/lib/types";
+import { DEFAULT_BASE_URL, isClaudeSubscriptionModel, isCodexSubscriptionModel } from "@/lib/types";
 
 const TITLE_SYSTEM =
   "대화 내용을 요약해 한국어 제목을 만들어라. 20자 이내, 따옴표·마침표 없이 제목만 한 줄로 답하라.";
@@ -49,6 +50,13 @@ export async function POST(request: Request, { params }: Params) {
         prompt: excerpt,
         timeoutMs: 45000,
       });
+    } else if (isCodexSubscriptionModel(model)) {
+      rawTitle = await codexComplete({
+        model,
+        system: TITLE_SYSTEM,
+        prompt: excerpt,
+        timeoutMs: 45000,
+      });
     } else {
       const client = new OpenAI({
         baseURL: String(body.baseUrl || DEFAULT_BASE_URL),
@@ -79,7 +87,13 @@ export async function POST(request: Request, { params }: Params) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return Response.json(
-      { error: isClaudeSubscriptionModel(model) ? friendlyClaudeError(message) : message },
+      {
+        error: isClaudeSubscriptionModel(model)
+          ? friendlyClaudeError(message)
+          : isCodexSubscriptionModel(model)
+            ? friendlyCodexError(message)
+            : message,
+      },
       { status: 502 },
     );
   }

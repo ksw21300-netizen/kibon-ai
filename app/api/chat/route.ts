@@ -9,12 +9,14 @@ import type {
   ChatCompletionTool,
 } from "openai/resources/chat/completions";
 import { friendlyClaudeError, runClaudeStreaming } from "@/lib/claude";
+import { friendlyCodexError, runCodexStreaming } from "@/lib/codex";
 import { trimHistory } from "@/lib/context";
 import { db, schema } from "@/lib/db";
 import { searchKnowledge } from "@/lib/rag";
 import {
   RESPONSE_STYLES,
   isClaudeSubscriptionModel,
+  isCodexSubscriptionModel,
   type MessageMeta,
   type Settings,
   type ToolTrace,
@@ -202,7 +204,9 @@ export async function POST(request: Request) {
   }
 
   if (messages.some((m) => m.content.includes("](/api/uploads/"))) {
-    const blind = modelList.filter((m) => !isClaudeSubscriptionModel(m) && !visionSet.has(m));
+    const blind = modelList.filter(
+      (m) => !isClaudeSubscriptionModel(m) && !isCodexSubscriptionModel(m) && !visionSet.has(m),
+    );
     const bridgeReady = ollama && Boolean(visionHelperModel);
     const blindWithoutBridge = bridgeReady ? [] : blind;
     if (blindWithoutBridge.length) {
@@ -273,7 +277,9 @@ export async function POST(request: Request) {
           trimmed,
           appUrl,
         };
-        return isClaudeSubscriptionModel(m) ? runClaudeModel(args) : runModel(args);
+        if (isClaudeSubscriptionModel(m)) return runClaudeModel(args);
+        if (isCodexSubscriptionModel(m)) return runCodexModel(args);
+        return runModel(args);
       });
 
       await Promise.all(tasks);
@@ -553,10 +559,58 @@ async function runModel(args: RunArgs): Promise<void> {
   }
 }
 
+async function finalizeSubscriptionModel(
+  args: RunArgs,
+  startedAt: number,
+  tools: ToolTrace[],
+  usage: Usage,
+  content: string,
+  allReasoning: string,
+  failedError: string | null,
+  emptyMessage: string,
+): Promise<void> {
+  const { model, streamIndex, send, request } = args;
+  let finalContent = content;
+
+  // Guarantee edited images are visible even if the model forgets the Markdown
+  const editedUrls = new Set<string>();
+  for (const trace of tools) {
+    if (trace.name !== "edit_image") continue;
+    for (const match of trace.result.matchAll(/\/api\/uploads\/edit-[^\s)]+/g)) editedUrls.add(match[0]);
+  }
+  for (const url of editedUrls) {
+    if (!finalContent.includes(url)) finalContent += `\n\n![편집된 이미지](${url})`;
+  }
+
+  const meta = buildMeta(usage, startedAt, tools, args.sources, args.trimmed, allReasoning);
+  const messageId = saveAssistant(args.sessionId, model, finalContent, meta);
+  const partial = Boolean(finalContent.trim() && (failedError || request.signal.aborted));
+  send({
+    type: "done",
+    stream: streamIndex,
+    sessionId: args.sessionId,
+    created: args.created,
+    messageId,
+    content: finalContent,
+    meta,
+    ...(partial ? { partial: true } : {}),
+  });
+
+  if (failedError && finalContent.trim() && !request.signal.aborted) {
+    send({ type: "error", stream: streamIndex, error: failedError });
+  }
+  if (!finalContent.trim() && !request.signal.aborted) {
+    send({
+      type: "error",
+      stream: streamIndex,
+      error: failedError ?? emptyMessage,
+    });
+  }
+}
+
 async function runClaudeModel(args: RunArgs): Promise<void> {
   const { model, streamIndex, send, request } = args;
   const startedAt = Date.now();
-  const tools: ToolTrace[] = [];
   const usage: Usage = {};
   let failedError: string | null = null;
 
@@ -583,47 +637,65 @@ async function runClaudeModel(args: RunArgs): Promise<void> {
     onTool: (tool) => send({ type: "tool", stream: streamIndex, tool }),
   });
 
-  let content = result.content;
-  const allReasoning = result.reasoning;
-  tools.push(...result.tools);
   if (result.promptTokens) usage.promptTokens = result.promptTokens;
   if (result.completionTokens) usage.completionTokens = result.completionTokens;
   if (result.error) failedError = friendlyClaudeError(result.error);
 
-  // Guarantee edited images are visible even if the model forgets the Markdown
-  const editedUrls = new Set<string>();
-  for (const trace of tools) {
-    if (trace.name !== "edit_image") continue;
-    for (const match of trace.result.matchAll(/\/api\/uploads\/edit-[^\s)]+/g)) editedUrls.add(match[0]);
-  }
-  for (const url of editedUrls) {
-    if (!content.includes(url)) content += `\n\n![편집된 이미지](${url})`;
-  }
+  await finalizeSubscriptionModel(
+    args,
+    startedAt,
+    result.tools,
+    usage,
+    result.content,
+    result.reasoning,
+    failedError,
+    "Claude 모델이 빈 답변을 보냈습니다. 다시 시도해 보세요.",
+  );
+}
 
-  const meta = buildMeta(usage, startedAt, tools, args.sources, args.trimmed, allReasoning);
-  const messageId = saveAssistant(args.sessionId, model, content, meta);
-  const partial = Boolean(content.trim() && (failedError || request.signal.aborted));
-  send({
-    type: "done",
-    stream: streamIndex,
-    sessionId: args.sessionId,
-    created: args.created,
-    messageId,
-    content,
-    meta,
-    ...(partial ? { partial: true } : {}),
+async function runCodexModel(args: RunArgs): Promise<void> {
+  const { model, streamIndex, send, request } = args;
+  const startedAt = Date.now();
+  const usage: Usage = {};
+  let failedError: string | null = null;
+
+  const effectiveSystemPrompt = args.toolsEnabled
+    ? args.systemPrompt
+      ? `${args.systemPrompt}\n\n${IMAGE_HINT}`
+      : IMAGE_HINT
+    : args.systemPrompt;
+
+  const result = await runCodexStreaming({
+    model,
+    systemPrompt: effectiveSystemPrompt,
+    messages: args.trimmedMessages,
+    uploadsDir: UPLOADS_DIR,
+    appUrl: args.appUrl,
+    toolsEnabled: args.toolsEnabled,
+    imageBackend: args.imageBackend,
+    imageEndpoint: args.imageEndpoint,
+    imageModel: args.imageModel,
+    lastImage: args.lastImage,
+    signal: request.signal,
+    onDelta: (delta) => send({ type: "delta", stream: streamIndex, delta }),
+    onReasoning: (delta) => send({ type: "reasoning", stream: streamIndex, delta }),
+    onTool: (tool) => send({ type: "tool", stream: streamIndex, tool }),
   });
 
-  if (failedError && content.trim() && !request.signal.aborted) {
-    send({ type: "error", stream: streamIndex, error: failedError });
-  }
-  if (!content.trim() && !request.signal.aborted) {
-    send({
-      type: "error",
-      stream: streamIndex,
-      error: failedError ?? "Claude 모델이 빈 답변을 보냈습니다. 다시 시도해 보세요.",
-    });
-  }
+  if (result.promptTokens) usage.promptTokens = result.promptTokens;
+  if (result.completionTokens) usage.completionTokens = result.completionTokens;
+  if (result.error) failedError = friendlyCodexError(result.error);
+
+  await finalizeSubscriptionModel(
+    args,
+    startedAt,
+    result.tools,
+    usage,
+    result.content,
+    result.reasoning,
+    failedError,
+    "ChatGPT Codex 모델이 빈 답변을 보냈습니다. 다시 시도해 보세요.",
+  );
 }
 
 type VisionArgs = Pick<
