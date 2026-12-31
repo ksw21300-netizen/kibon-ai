@@ -5,7 +5,6 @@ import { modelDisplayName, type MessageMeta, type ToolTrace } from "@/lib/types"
 import Markdown from "./Markdown";
 import {
   ArrowDownIcon,
-  ArrowUpRightIcon,
   ChevronDownIcon,
   CopyIcon,
   FileIcon,
@@ -31,13 +30,6 @@ export type StreamView = {
   tools: ToolTrace[];
 };
 
-const SUGGESTIONS = [
-  "넥스트JS와 리액트 차이를 쉽게 설명해줘",
-  "파이썬으로 파일 정리 스크립트 짜줘",
-  "이메일 답장을 정중하게 써줘",
-  "SQL 인덱스가 뭐야?",
-];
-
 type Props = {
   messages: UiMessage[];
   streams: StreamView[];
@@ -45,7 +37,6 @@ type Props = {
   notice?: string | null;
   scrollSignal: number;
   streaming: boolean;
-  onSuggestion: (text: string) => void;
   onRegenerate: () => void;
   onEdit: (id: number, content: string) => void;
 };
@@ -57,7 +48,6 @@ export default function MessageList({
   notice = null,
   scrollSignal,
   streaming,
-  onSuggestion,
   onRegenerate,
   onEdit,
 }: Props) {
@@ -121,7 +111,7 @@ export default function MessageList({
       <div ref={scrollRef} onScroll={handleScroll} className="h-full overflow-y-auto">
         <div className="mx-auto w-full max-w-[792px] px-4 py-8 sm:px-8">
           {empty ? (
-            <EmptyState onSuggestion={onSuggestion} />
+            <EmptyState />
           ) : (
             <div className="flex flex-col gap-7">
               {messages.map((m, i) => {
@@ -207,7 +197,7 @@ function findLastAssistantIndex(messages: UiMessage[]): number {
   return -1;
 }
 
-function EmptyState({ onSuggestion }: { onSuggestion: (text: string) => void }) {
+function EmptyState() {
   return (
     <div className="relative flex min-h-[58vh] flex-col items-center justify-center px-2 text-center">
       <div
@@ -228,19 +218,6 @@ function EmptyState({ onSuggestion }: { onSuggestion: (text: string) => void }) 
         </code>
         에만 저장됩니다.
       </p>
-      <div className="relative mt-9 grid w-full max-w-2xl grid-cols-1 gap-2.5 sm:grid-cols-2">
-        {SUGGESTIONS.map((s, i) => (
-          <button
-            key={s}
-            onClick={() => onSuggestion(s)}
-            className="group relative flex items-center gap-3 rounded-2xl border border-line/80 bg-surface/70 px-4 py-3.5 text-left text-[13px] font-medium leading-snug shadow-[0_1px_0_rgba(0,0,0,0.02)] backdrop-blur transition-all hover:-translate-y-0.5 hover:border-ink/15 hover:bg-surface hover:shadow-[0_14px_34px_-22px_rgba(0,0,0,0.35)]"
-          >
-            <span className="font-mono text-[10px] font-normal text-muted/65">0{i + 1}</span>
-            <span className="flex-1">{s}</span>
-            <ArrowUpRightIcon className="h-3.5 w-3.5 shrink-0 text-muted/50 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-accent" />
-          </button>
-        ))}
-      </div>
     </div>
   );
 }

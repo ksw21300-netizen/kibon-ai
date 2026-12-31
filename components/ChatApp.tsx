@@ -696,7 +696,6 @@ export default function ChatApp() {
           notice={notice}
           scrollSignal={scrollSignal}
           streaming={streaming}
-          onSuggestion={(text) => send(text)}
           onRegenerate={regenerate}
           onEdit={editMessage}
         />
