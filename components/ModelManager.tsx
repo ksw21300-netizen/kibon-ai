@@ -1,0 +1,209 @@
+"use client";
+
+import { useState } from "react";
+import { useSettings } from "@/lib/store";
+import type { ModelInfo } from "@/lib/types";
+import { RefreshIcon, TrashIcon } from "./icons";
+
+type Props = {
+  models: ModelInfo[];
+  onRefresh: () => void;
+};
+
+const CAP_LABELS: Record<string, string> = {
+  tools: "도구",
+  vision: "이미지",
+  thinking: "생각",
+  embedding: "임베딩",
+};
+
+function formatBytes(bytes?: number): string {
+  if (!bytes) return "";
+  const gb = bytes / 1_000_000_000;
+  return gb >= 1 ? `${gb.toFixed(1)}GB` : `${Math.round(bytes / 1_000_000)}MB`;
+}
+
+export default function ModelManager({ models, onRefresh }: Props) {
+  const baseUrl = useSettings((s) => s.baseUrl);
+  const [modelInput, setModelInput] = useState("");
+  const [pulling, setPulling] = useState(false);
+  const [progress, setProgress] = useState<{ status: string; percent?: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  const pull = async () => {
+    const name = modelInput.trim();
+    if (!name || pulling) return;
+    setPulling(true);
+    setError(null);
+    setProgress({ status: "시작 중…" });
+    try {
+      const res = await fetch("/api/models/pull", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseUrl, model: name }),
+      });
+      if (!res.ok || !res.body) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(data?.error ?? "모델 받기에 실패했습니다.");
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finished = false;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buffer.indexOf("\n\n")) !== -1) {
+          const raw = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          const line = raw.split("\n").find((l) => l.startsWith("data: "));
+          if (!line) continue;
+          let evt: { type?: string; status?: string; percent?: number; error?: string };
+          try {
+            evt = JSON.parse(line.slice(6)) as typeof evt;
+          } catch {
+            continue;
+          }
+          if (evt.type === "progress") {
+            setProgress({ status: evt.status ?? "받는 중…", percent: evt.percent });
+          } else if (evt.type === "error") {
+            throw new Error(evt.error ?? "모델 받기에 실패했습니다.");
+          } else if (evt.type === "done") {
+            finished = true;
+          }
+        }
+      }
+      if (finished) {
+        setProgress({ status: "완료", percent: 100 });
+        setModelInput("");
+        onRefresh();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "모델 받기에 실패했습니다.");
+      setProgress(null);
+    } finally {
+      setPulling(false);
+    }
+  };
+
+  const remove = async (name: string) => {
+    if (!window.confirm(`'${name}' 모델을 삭제할까요?`)) return;
+    setDeleting(name);
+    setError(null);
+    try {
+      const res = await fetch(`/api/models/delete?name=${encodeURIComponent(name)}&baseUrl=${encodeURIComponent(baseUrl)}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "삭제 실패");
+      onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "삭제 실패");
+    } finally {
+      setDeleting(null);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between">
+        <p className="text-[13px] font-medium">설치된 모델 ({models.length})</p>
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+        >
+          <RefreshIcon className="h-3.5 w-3.5" /> 새로고침
+        </button>
+      </div>
+
+      {models.length === 0 ? (
+        <p className="rounded-xl border border-line bg-canvas px-4 py-3 text-xs text-muted">
+          모델이 없습니다. 아래에서 모델 이름을 입력해 받아보세요.
+        </p>
+      ) : (
+        <ul className="space-y-1.5">
+          {models.map((m) => (
+            <li key={m.id} className="flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-2">
+              <span
+                title={m.running ? "메모리에 로드됨" : "메모리에 없음"}
+                className={`h-2 w-2 shrink-0 rounded-full ${m.running ? "bg-emerald-500" : "bg-line"}`}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-mono text-xs font-medium">{m.id}</p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                  {m.size ? <span>{formatBytes(m.size)}</span> : null}
+                  {m.context ? <span>컨텍스트 {(m.context / 1000).toFixed(0)}k</span> : null}
+                  {m.running ? <span className="text-emerald-600 dark:text-emerald-400">로드됨</span> : null}
+                  {(m.capabilities ?? []).map((c) => (
+                    <span key={c} className="rounded bg-surface-2 px-1.5 py-0.5">
+                      {CAP_LABELS[c] ?? c}
+                    </span>
+                  ))}
+                </p>
+              </div>
+              <button
+                type="button"
+                title="모델 삭제"
+                aria-label={`${m.id} 삭제`}
+                disabled={deleting === m.id}
+                onClick={() => void remove(m.id)}
+                className="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2 hover:text-danger disabled:opacity-40"
+              >
+                <TrashIcon className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="rounded-xl border border-line bg-canvas p-4">
+        <p className="mb-2 text-[13px] font-medium">새 모델 받기 (Ollama)</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void pull();
+          }}
+          className="flex gap-2"
+        >
+          <input
+            type="text"
+            value={modelInput}
+            onChange={(e) => setModelInput(e.target.value)}
+            placeholder="예: qwen3:32b, qwen3:8b, nomic-embed-text"
+            spellCheck={false}
+            className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[13px] outline-none focus:border-accent/60"
+          />
+          <button
+            type="submit"
+            disabled={pulling || !modelInput.trim()}
+            className="rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-50"
+          >
+            {pulling ? "받는 중…" : "받기"}
+          </button>
+        </form>
+        {progress ? (
+          <div className="mt-3">
+            <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+              <span className="truncate">{progress.status}</span>
+              {typeof progress.percent === "number" ? <span>{progress.percent}%</span> : null}
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
+              <div
+                className="h-full rounded-full bg-accent transition-all"
+                style={{ width: `${progress.percent ?? 10}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
+        {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
+        <p className="mt-3 text-[11px] leading-relaxed text-muted">
+          모델 받기·삭제는 Ollama 서버에서만 동작합니다. 현재 서버: <code>{baseUrl}</code>
+        </p>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,320 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { usePrompts } from "@/lib/prompt-store";
+import { BookmarkIcon, PaperclipIcon, SendIcon, StopIcon, TrashIcon, XIcon } from "./icons";
+
+type Attachment = {
+  id: string;
+  name: string;
+  kind: "text" | "image";
+  text?: string;
+  url?: string;
+};
+
+type Props = {
+  onSend: (content: string) => void;
+  onQuickSend: (content: string) => void;
+  onStop: () => void;
+  streaming: boolean;
+  disabled: boolean;
+};
+
+const QUICK_ACTIONS: { label: string; build: (text: string) => string }[] = [
+  { label: "영어로 번역", build: (t) => `다음 내용을 자연스러운 영어로 번역해줘:\n\n${t}` },
+  { label: "3줄 요약", build: (t) => `다음 내용을 핵심만 3줄로 요약해줘:\n\n${t}` },
+  { label: "이어서 쓰기", build: (t) => `다음 내용에 이어서 자연스럽게 계속 써줘:\n\n${t}` },
+];
+
+function buildContent(text: string, attachments: Attachment[]): string {
+  const parts: string[] = [];
+  if (text.trim()) parts.push(text.trim());
+  for (const a of attachments) {
+    if (a.kind === "image") parts.push(`![${a.name}](${a.url})`);
+    else parts.push(`[첨부파일: ${a.name}]\n${a.text ?? ""}`);
+  }
+  return parts.join("\n\n");
+}
+
+export default function Composer({ onSend, onQuickSend, onStop, streaming, disabled }: Props) {
+  const [value, setValue] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [uploading, setUploading] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const prompts = usePrompts((s) => s.prompts);
+  const addPrompt = usePrompts((s) => s.add);
+  const removePrompt = usePrompts((s) => s.remove);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }, [value]);
+
+  useEffect(() => {
+    if (!streaming) ref.current?.focus();
+  }, [streaming]);
+
+  const uploadFiles = async (files: FileList | File[]) => {
+    setUploadError(null);
+    for (const file of Array.from(files)) {
+      setUploading((n) => n + 1);
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/attachments", { method: "POST", body: form });
+        const data = (await res.json()) as {
+          kind?: "text" | "image";
+          name?: string;
+          text?: string;
+          url?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.kind) throw new Error(data.error ?? "파일을 올리지 못했습니다.");
+        setAttachments((prev) => [
+          ...prev,
+          {
+            id: typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now()),
+            name: data.name ?? file.name,
+            kind: data.kind as "text" | "image",
+            text: data.text,
+            url: data.url,
+          },
+        ]);
+      } catch (error) {
+        setUploadError(error instanceof Error ? error.message : "파일을 올리지 못했습니다.");
+      } finally {
+        setUploading((n) => n - 1);
+      }
+    }
+  };
+
+  const canSend = !disabled && !streaming && uploading === 0 && (value.trim().length > 0 || attachments.length > 0);
+
+  const submit = () => {
+    if (!canSend) return;
+    onSend(buildContent(value, attachments));
+    setValue("");
+    setAttachments([]);
+    setUploadError(null);
+    setPromptOpen(false);
+  };
+
+  const runQuickAction = (build: (t: string) => string) => {
+    const text = value.trim();
+    if (!text) return;
+    onQuickSend(build(text));
+    setValue("");
+    setPromptOpen(false);
+  };
+
+  return (
+    <div className="border-t border-line bg-canvas px-4 pb-4 pt-3 sm:px-6">
+      <div className="mx-auto w-full max-w-3xl">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            if (e.dataTransfer.files.length) void uploadFiles(e.dataTransfer.files);
+          }}
+          className={`relative rounded-2xl border bg-surface p-2 shadow-sm transition-colors focus-within:border-accent/60 ${
+            dragOver ? "border-accent ring-2 ring-accent/20" : "border-line"
+          }`}
+        >
+          {/* prompt library popover */}
+          {promptOpen ? (
+            <>
+              <button
+                type="button"
+                aria-label="프롬프트 창 닫기"
+                className="fixed inset-0 z-10 cursor-default"
+                onClick={() => setPromptOpen(false)}
+              />
+              <div className="fade-up absolute bottom-full left-0 z-20 mb-2 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-3 shadow-xl">
+                <p className="mb-1.5 text-[11px] font-medium text-muted">빠른 작업</p>
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                  {QUICK_ACTIONS.map((a) => (
+                    <button
+                      key={a.label}
+                      type="button"
+                      disabled={!value.trim()}
+                      title={value.trim() ? "입력창의 내용으로 실행" : "입력창에 내용을 먼저 입력하세요"}
+                      onClick={() => runQuickAction(a.build)}
+                      className="rounded-lg border border-line px-2.5 py-1 text-xs transition-colors hover:bg-surface-2 disabled:opacity-40"
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mb-1.5 flex items-center justify-between">
+                  <p className="text-[11px] font-medium text-muted">저장한 프롬프트</p>
+                  <button
+                    type="button"
+                    disabled={!value.trim()}
+                    onClick={() => addPrompt(value)}
+                    className="rounded-md px-1.5 py-0.5 text-[11px] text-accent transition-colors hover:bg-surface-2 disabled:opacity-40"
+                  >
+                    + 현재 입력 저장
+                  </button>
+                </div>
+                {prompts.length === 0 ? (
+                  <p className="px-1 py-2 text-xs text-muted">
+                    자주 쓰는 문장을 입력창에 쓰고 &quot;현재 입력 저장&quot;을 누르면 여기에 쌓입니다.
+                  </p>
+                ) : (
+                  <ul className="max-h-48 space-y-0.5 overflow-y-auto">
+                    {prompts.map((p) => (
+                      <li key={p.id} className="group flex items-center gap-1">
+                        <button
+                          type="button"
+                          title={p.text}
+                          onClick={() => {
+                            setValue(p.text);
+                            setPromptOpen(false);
+                            ref.current?.focus();
+                          }}
+                          className="min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-surface-2"
+                        >
+                          {p.title}
+                        </button>
+                        <button
+                          type="button"
+                          title="프롬프트 삭제"
+                          aria-label="프롬프트 삭제"
+                          onClick={() => removePrompt(p.id)}
+                          className="rounded-md p-1 text-muted opacity-0 transition-all hover:bg-surface-2 hover:text-danger group-hover:opacity-100"
+                        >
+                          <TrashIcon className="h-3 w-3" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          ) : null}
+
+          {/* attachments */}
+          {attachments.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5 px-1 pb-1">
+              {attachments.map((a) => (
+                <span
+                  key={a.id}
+                  className="inline-flex max-w-[220px] items-center gap-1.5 rounded-lg border border-line bg-canvas px-2 py-1 text-xs"
+                >
+                  {a.kind === "image" && a.url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={a.url} alt={a.name} className="h-5 w-5 rounded object-cover" />
+                  ) : (
+                    <PaperclipIcon className="h-3 w-3 shrink-0 text-muted" />
+                  )}
+                  <span className="truncate">{a.name}</span>
+                  <button
+                    type="button"
+                    title="첨부 삭제"
+                    aria-label={`${a.name} 첨부 삭제`}
+                    onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}
+                    className="text-muted hover:text-ink"
+                  >
+                    <XIcon className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {uploading > 0 ? <p className="px-2 pb-1 text-[11px] text-muted">파일 읽는 중…</p> : null}
+          {uploadError ? <p className="px-2 pb-1 text-[11px] text-danger">{uploadError}</p> : null}
+
+          <textarea
+            ref={ref}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            rows={1}
+            placeholder={disabled ? "먼저 모델을 선택하세요" : "메시지를 입력하세요… (파일은 끌어다 놓아도 됩니다)"}
+            className="max-h-[220px] min-h-[42px] w-full resize-none bg-transparent px-2.5 py-2 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted"
+          />
+
+          <div className="flex items-center justify-between px-1">
+            <div className="flex items-center gap-0.5">
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                hidden
+                onChange={(e) => {
+                  if (e.target.files?.length) void uploadFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                title="파일 첨부 (문서·텍스트·이미지)"
+                aria-label="파일 첨부"
+                onClick={() => fileRef.current?.click()}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+              >
+                <PaperclipIcon className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                title="프롬프트 라이브러리"
+                aria-label="프롬프트 라이브러리"
+                onClick={() => setPromptOpen((o) => !o)}
+                className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+              >
+                <BookmarkIcon className="h-3.5 w-3.5" />
+                프롬프트
+              </button>
+            </div>
+
+            {streaming ? (
+              <button
+                type="button"
+                onClick={onStop}
+                title="생성 중지"
+                aria-label="생성 중지"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-ink transition-colors hover:bg-line"
+              >
+                <StopIcon className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!canSend}
+                title="전송"
+                aria-label="전송"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-30"
+              >
+                <SendIcon className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </form>
+        <p className="mt-2 text-center text-[11px] text-muted">
+          Enter 전송 · Shift+Enter 줄바꿈 · 대화는 이 컴퓨터에만 저장됩니다
+        </p>
+      </div>
+    </div>
+  );
+}

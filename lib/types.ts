@@ -1,0 +1,120 @@
+export type Role = "user" | "assistant" | "system";
+
+export type SourceRef = {
+  file: string;
+  score: number;
+  preview: string;
+};
+
+export type ToolTrace = {
+  name: string;
+  args: string;
+  result: string;
+};
+
+export type Usage = {
+  promptTokens?: number;
+  completionTokens?: number;
+  ms?: number;
+  tokPerSec?: number;
+};
+
+export type MessageMeta = {
+  sources?: SourceRef[];
+  tools?: ToolTrace[];
+  usage?: Usage;
+  trimmed?: number;
+};
+
+export type ChatMessage = {
+  id: number;
+  role: Role;
+  content: string;
+  model: string | null;
+  meta: MessageMeta | null;
+  createdAt: string;
+};
+
+export type SessionInfo = {
+  id: string;
+  title: string;
+  model: string;
+  system: string;
+  temperature: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Settings = {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  system: string;
+  temperature: number;
+  /** How many tokens of conversation history to send at most (older messages are dropped). */
+  contextTokens: number;
+  /** Max tokens for one answer. 0 = no limit. */
+  maxTokens: number;
+  responseStyle: "default" | "concise" | "detailed" | "code";
+  theme: "system" | "light" | "dark";
+  /** Sent to Ollama as keep_alive (e.g. "5m", "30m", "-1"). */
+  keepAlive: string;
+  toolsEnabled: boolean;
+  ragEnabled: boolean;
+  embeddingModel: string;
+  /** Second model for side-by-side comparison. "" = off. */
+  compareModel: string;
+};
+
+export type ModelInfo = {
+  id: string;
+  size?: number;
+  context?: number;
+  capabilities?: string[];
+  running?: boolean;
+  /** Embedding-only model (not usable for chat) */
+  embedding?: boolean;
+};
+
+export const DEFAULT_BASE_URL = "http://localhost:11434/v1";
+export const DEFAULT_EMBEDDING_MODEL = "nomic-embed-text";
+export const DEFAULT_SYSTEM =
+  "당신은 사용자의 컴퓨터에서 실행되는 유능한 AI 어시스턴트입니다. 질문에 정확하고 간결하게 답하고, 필요한 경우 코드 예시를 들어 설명하세요. 한국어로 답하세요.";
+
+export const RESPONSE_STYLES: { id: Settings["responseStyle"]; label: string; hint: string }[] = [
+  { id: "default", label: "기본", hint: "" },
+  { id: "concise", label: "간결하게", hint: "답변은 핵심만 2~4문장으로 짧게 하세요." },
+  { id: "detailed", label: "자세하게", hint: "답변은 배경 설명과 예시를 포함해 자세히 설명하세요." },
+  { id: "code", label: "코드 중심", hint: "답변은 실행 가능한 코드를 중심으로 쓰고, 설명은 코드 아래에 짧게 덧붙이세요." },
+];
+
+export const PRESETS: { name: string; baseUrl: string; apiKey: string; model: string; note: string }[] = [
+  {
+    name: "Ollama (로컬)",
+    baseUrl: "http://localhost:11434/v1",
+    apiKey: "ollama",
+    model: "",
+    note: "내 컴퓨터에서 무료로 실행. 모델은 목록에서 선택하세요.",
+  },
+  {
+    name: "MLX (로컬·Mac)",
+    baseUrl: "http://localhost:8080/v1",
+    apiKey: "mlx",
+    model: "",
+    note: "mlx_lm.server 실행 시. Apple Silicon에서 가장 빠름.",
+  },
+  {
+    name: "DeepSeek API",
+    baseUrl: "https://api.deepseek.com/v1",
+    apiKey: "",
+    model: "deepseek-chat",
+    note: "API 키 필요. 큰 모델을 클라우드에서 사용.",
+  },
+  {
+    name: "Qwen (DashScope)",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    apiKey: "",
+    model: "qwen-plus",
+    note: "API 키 필요. 알리바바 클라우드 Qwen.",
+  },
+];

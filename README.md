@@ -1,36 +1,48 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Kibon Chat
 
-## Getting Started
+Ollama · MLX · DeepSeek · Qwen 등 **OpenAI 호환 모델과 대화하는 로컬 웹앱**입니다.
+ChatGPT처럼 쓰지만 대화는 내 컴퓨터의 SQLite(`data/chat.db`)에만 저장됩니다.
 
-First, run the development server:
+## 기능
+
+- **스트리밍 대화** · 사고 과정 표시 · 중지 · **다시 생성** · **메시지 수정**
+- **마크다운 + 코드 하이라이트 + 코드 복사 + 수식(KaTeX)**
+- **첨부파일**: txt/md/csv/코드, PDF, Word(docx), 이미지(비전 모델)
+- **도구 사용**: 시간, 계산기, 프로젝트 파일 읽기/목록 (최대 5단계 에이전트 루프)
+- **지식창고(RAG)**: `knowledge/` 폴더 색인 → 관련 내용 인용, 출처 표시
+- **대화 검색(⌘K)** · 제목 자동 생성 · 이름 변경
+- **프롬프트 라이브러리** (빠른 작업 + 내 저장 프롬프트)
+- **비교 모드** (두 모델에 같은 질문을 동시에)
+- **모델 관리** (Ollama 모델 받기 진행률 · 삭제) · 컨텍스트/토큰/keep_alive 설정
+- **토큰·속도(tok/s) 표시**, 테마(시스템/밝게/어둡게), 모바일 레이아웃
+- 프리셋: Ollama, MLX, DeepSeek, Qwen
+
+## 스택
+
+- Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind CSS v4
+- SQLite + Drizzle ORM (`better-sqlite3`)
+- zustand (브라우저 설정 저장) · openai SDK · react-markdown (+ gfm, math, highlight)
+- vitest (단위 테스트) · Playwright (E2E, 시스템 Chrome 사용)
+
+## 빠른 시작
+
+가장 쉬운 방법: **`start.command` 더블클릭** → 브라우저가 자동으로 열립니다. 종료는 **`stop.command`**.
+
+개발용:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run dev     # http://localhost:3000 (Ollama 실행 필요)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+```bash
+npm run build && npm run start   # 프로덕션 실행
+npm test                         # vitest 단위 테스트
+npm run e2e                      # 빌드 + Playwright UI 테스트 (포트 3100)
+npm run typecheck && npm run lint
+```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 문서
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+자세한 사용법·설정·폴더 구조·문제 해결은 [설명서.md](설명서.md)를 보세요.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+![첫 화면](docs/images/home.png)
