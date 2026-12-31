@@ -1,11 +1,12 @@
 {
-  "name": "kibon-promo",
+  "name": "novis-promo",
   "private": true,
   "packageManager": "pnpm@12.16.1",
   "scripts": {
-    "dev": "pnpm --filter @kibon/web dev",
-    "dev:worker": "pnpm --filter @kibon/worker dev",
-    "typecheck": "pnpm -r --if-present typecheck",
-    "test": "pnpm -r --if-present test"
+    "dev": "pnpm --filter @novis/web dev",
+    "build": "pnpm --filter @novis/web build",
+    "start": "pnpm --filter @novis/web start",
+    "typecheck": "pnpm --filter @novis/web typecheck",
+    "test": "pnpm --filter @novis/web test"
   }
 }
