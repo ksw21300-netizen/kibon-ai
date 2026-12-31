@@ -68,4 +68,14 @@
 - **클라우드 로그인**: 클라우드 IP가 해외로 잡히면 ‘해외 로그인 차단’ 본인확인이 뜬다. `scripts/naver-auto-login.mjs`가 `NAVER_PASSWORD`로 로그인하고, 필요 시 `NAVER_PHONE`(등록 휴대전화, +82 기준 앞 0 제거)을 입력하며, 새 기기 등록(`#new.save`)까지 처리한다.
 - **SmartEditor One 자동화**: 제목은 `.se-documentTitle .se-text-paragraph`, 본문은 `.se-section-text .se-text-paragraph`에 입력한다. 줄 단위 `insertText`는 이모지(`📷`)가 포함된 줄 뒤 텍스트가 누락되는 버그가 있어 **클립보드 붙여넣기**로 전체 본문을 한 번에 넣고 95% 이상 길이·앞뒤 문구를 검증한다. 이미지는 `.se-image-toolbar-button` → `filechooser`로 최대 3장 첨부한다. 임시저장 이어쓰기 팝업은 ‘취소’로 새 글을 시작하고, 발행은 상단 `.publish_btn__` → 모달 태그 입력 → `.confirm_btn__` 순서로 처리한다.
 - **실패 처리**: 에디터/발행 실패 시 `data/media/naver-blog-<contentId>.png` 스크린샷과 오류를 발행 기록·활동 로그에 남긴다.
-- **자동 발행 모드**: 네이버 블로그 계정을 `blog_id`로 연결한 뒤 `auto_mode=real`로 전환했다. 아직 계정·어댑터가 없는 채널(인스타·스레드·카페·유튜브·SEO)은 기존처럼 미리보기로 폴백한다.
+- **자동 발행 모드**: 네이버 블로그 계정을 `blog_id`로 연결한 뒤 `auto_mode=real`로 전환했다. 아직 계정·어댑터가 없는 채널(인스타·스레드·유튜브·SEO)은 기존처럼 미리보기로 폴백한다.
+
+## 네이버 카페 실제 발행 구현 (STEP 4)
+
+- **새 카페 글쓰기 화면**: `https://cafe.naver.com/ca-fe/cafes/<cafeId>/articles/write?menuId=<menuId>`를 사용한다. 에디터 로딩이 5~10초 이상 걸려 제목(`textarea.textarea_input`)·본문(`.se-section-text`)·이미지 버튼(`.se-image-toolbar-button`)이 모두 나타날 때까지 최대 25초 기다린다.
+- **게시판 선택**: URL의 `menuId`만으로는 게시판이 자동 선택되지 않는다. 글쓰기 가능한 게시판 드롭다운(`button[aria-haspopup="true"]`)을 열어 **게시판 이름을 정확히 일치**하는 옵션을 클릭하고, 선택된 버튼 텍스트에 이름이 반영됐는지 검증한다. 따라서 계정 config에 `cafe_id`, `menu_id`, `menu_name` 3개가 모두 필요하다.
+- **기본 안내문 제거**: 게시판을 선택하면 `신입회원 게시판입니다` 같은 기본 템플릿이 본문에 미리 들어간다. 본문 첫 문단 클릭 → `Ctrl+A` → `Backspace`로 지우고 다시 클릭한 뒤, 블로그와 동일하게 클립보드 붙여넣기 + 길이/앞뒤 문구 검증(실패 시 줄 단위 입력 폴백)으로 본문을 입력한다.
+- **이미지·등록**: `.se-image-toolbar-button` → `filechooser`로 최대 3장을 첨부하고, `a[role="button"].BaseButton--skinGreen`(텍스트 `등록`)을 클릭한다. 성공하면 `/articles/write`에서 글 보기 URL로 리다이렉트되며, URL의 `articleid`를 `externalId`로 저장한다.
+- **검증 우회**: 클라우드/헤드리스 환경에서 데스크톱 카페 글 보기 iframe은 `article.cafe.naver.com` 요청이 CORS/403으로 막혀 빈 화면이 될 수 있다. 이때 `https://apis.naver.com/cafe-web/cafe-articleapi/v2.1/cafes/<cafeId>/articles/<articleId>?menuId=<menuId>`를 세션 쿠키+레퍼러와 함께 호출해 제목·본문(`contentHtml`)·이미지 수·템플릿 제거 여부를 검증했다. 실제 브라우저에서 글 보기 URL을 열면 정상 표시된다.
+- **테스트 게시물 정리**: 어댑터 개발 중 만든 임시 글은 `POST https://apis.naver.com/cafe-web/cafe-mobile/ArticleDelete.json`(세션 쿠키, `cafeId`, `articleId`, `requestFrom=A`)로 삭제했다. 실제 발행 검증 글은 부산맘 카페 `신입-수다방`(menuId 716)에 게시했고 `articleid=1611472`로 확인했다.
+

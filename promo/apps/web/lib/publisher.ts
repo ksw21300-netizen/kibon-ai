@@ -85,7 +85,7 @@ function adapterConfigReady(channel: ChannelId, account: ReturnType<typeof getAc
   if (channel === "instagram") return Boolean(c.ig_user_id && c.access_token);
   if (channel === "threads") return Boolean(c.threads_user_id && c.access_token);
   if (channel === "naver-blog") return Boolean(c.blog_id);
-  if (channel === "naver-cafe") return Boolean(c.cafe_id && c.menu_id);
+  if (channel === "naver-cafe") return Boolean(c.cafe_id && c.menu_id && c.menu_name);
   return false;
 }
 

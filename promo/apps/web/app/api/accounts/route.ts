@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
       (body.channel === "instagram" && config.ig_user_id && config.access_token) ||
       (body.channel === "threads" && config.threads_user_id && config.access_token) ||
       (body.channel === "naver-blog" && config.blog_id) ||
-      (body.channel === "naver-cafe" && config.cafe_id && config.menu_id);
+      (body.channel === "naver-cafe" && config.cafe_id && config.menu_id && config.menu_name);
     if (ready && status === "demo") status = "connected";
     if (!ready && status === "connected") status = "demo";
     const account = upsertAccount(client.id, body.channel, { handle: body.handle ?? "", status, config });

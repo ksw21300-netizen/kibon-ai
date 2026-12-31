@@ -211,6 +211,7 @@ async function launchNaverBrowser(headless = naverHeadless()) {
   }
   try {
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://blog.naver.com" });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://cafe.naver.com" });
   } catch {
     /* 클립보드 권한이 없으면 줄 단위 입력으로 폴백 */
   }
@@ -574,50 +575,189 @@ export async function publishNaverCafe(
 ): Promise<AdapterResult> {
   const cafeId = account.config.cafe_id?.trim();
   const menuId = account.config.menu_id?.trim();
+  const menuName = account.config.menu_name?.trim();
   if (!cafeId || !menuId) return { ok: false, error: "네이버 카페 cafe_id / menu_id가 설정되지 않았습니다." };
+  if (!menuName) return { ok: false, error: "네이버 카페 게시판 이름(menu_name)이 설정되지 않았습니다." };
   let context: Awaited<ReturnType<typeof launchNaverBrowser>> | null = null;
   let page: import("playwright-core").Page | null = null;
+  const dialogs: string[] = [];
   try {
     context = await launchNaverBrowser();
     page = context.pages()[0] ?? (await context.newPage());
+    page.on("dialog", async (d) => {
+      dialogs.push(d.message());
+      await d.accept().catch(() => undefined);
+    });
     await page.goto(
       `https://cafe.naver.com/ca-fe/cafes/${encodeURIComponent(cafeId)}/articles/write?menuId=${encodeURIComponent(menuId)}`,
       { waitUntil: "domcontentloaded", timeout: 45000 },
     );
-    await page.waitForTimeout(2500);
+
+    // 네이버 카페 새 에디터는 로딩까지 5~10초 이상 걸린다. 에디터 요소가 모두 뜰 때까지 기다린다.
+    let loaded = false;
+    for (let i = 0; i < 50; i++) {
+      await page.waitForTimeout(500);
+      if (page.url().includes("nid.naver.com")) break;
+      loaded = await page
+        .evaluate(
+          () =>
+            Boolean(
+              document.querySelector("textarea.textarea_input") &&
+                document.querySelector(".se-section-text") &&
+                document.querySelector(".se-image-toolbar-button"),
+            ),
+        )
+        .catch(() => false);
+      if (loaded) break;
+    }
     if (page.url().includes("nid.naver.com")) {
-      return { ok: false, error: "네이버 로그인이 필요합니다. 설정 → 채널 계정에서 로그인하세요." };
+      return {
+        ok: false,
+        error: "네이버 로그인이 필요합니다. 설정 → 채널 계정에서 '네이버 로그인 창 열기'로 한 번만 로그인하세요.",
+      };
     }
-    const frame = await findEditorFrame(page);
-    if (!frame) {
+    if (!loaded) {
       const shot = await saveDebugShot(page, `cafe-${content.id}`);
-      return { ok: false, error: `카페 에디터를 찾지 못했습니다.${shot ? ` 스크린샷: ${shot}` : ""}` };
+      return { ok: false, error: `카페 글쓰기 화면을 불러오지 못했습니다.${shot ? ` 스크린샷: ${shot}` : ""}` };
     }
-    const titleOk = await typeInto(
-      frame,
-      [
-        '[data-placeholder*="제목"]',
-        '.article-head [contenteditable="true"]',
-        "input[placeholder*='제목']",
-        ".se-documentTitle [contenteditable='true']",
-      ],
-      content.title,
-      page,
-    );
-    const bodyOk = await typeInto(
-      frame,
-      ['.se-component-content [contenteditable="true"]', '[contenteditable="true"]'],
-      content.body,
-      page,
-      true,
-    );
-    if (!titleOk || !bodyOk) {
+    const frame = page.mainFrame();
+
+    // 게시판 선택 (새 카페 글쓰기는 URL의 menuId를 자동 선택하지 않으므로 드롭다운에서 이름으로 고른다)
+    const boardSelect = frame.locator('button[aria-haspopup="true"]').first();
+    const currentBoard = (await boardSelect.innerText().catch(() => "")).trim();
+    if (!currentBoard.includes(menuName)) {
+      await boardSelect
+        .click({ timeout: 5000 })
+        .catch(async () => {
+          await boardSelect.evaluate((el) => (el as HTMLElement).click());
+        });
+      await page.waitForTimeout(900);
+      const option = page.getByText(menuName, { exact: true }).last();
+      if ((await option.count().catch(() => 0)) === 0) {
+        const shot = await saveDebugShot(page, `cafe-${content.id}`);
+        return {
+          ok: false,
+          error: `게시판 '${menuName}'을(를) 찾지 못했습니다. 글쓰기 가능한 게시판 이름인지 확인하세요.${shot ? ` 스크린샷: ${shot}` : ""}`,
+        };
+      }
+      await option
+        .click({ timeout: 4000 })
+        .catch(async () => {
+          await option.evaluate((el) => (el as HTMLElement).click());
+        });
+      await page.waitForTimeout(1600);
+    }
+    const selectedBoard = (await boardSelect.innerText().catch(() => "")).trim();
+    if (!selectedBoard.includes(menuName)) {
       const shot = await saveDebugShot(page, `cafe-${content.id}`);
-      return { ok: false, error: `제목/본문 입력 실패.${shot ? ` 스크린샷: ${shot}` : ""}` };
+      return {
+        ok: false,
+        error: `게시판 선택에 실패했습니다. (현재: ${selectedBoard.slice(0, 30)})${shot ? ` 스크린샷: ${shot}` : ""}`,
+      };
     }
-    await clickPublish(page, frame);
-    await page.waitForTimeout(3000);
-    return { ok: true, externalUrl: page.url() };
+
+    // 제목
+    const titleLoc = frame.locator("textarea.textarea_input").first();
+    await titleLoc.fill(content.title, { timeout: 5000 });
+
+    // 본문: 게시판별 기본 안내문(템플릿)이 미리 들어있을 수 있으므로 지우고 붙여넣는다.
+    const compact = (t: string) => t.replace(/\s+/g, "");
+    const bodyLoc = frame.locator(".se-section-text .se-text-paragraph").first();
+    await bodyLoc.click({ timeout: 5000 });
+    await page.keyboard.press("Control+A");
+    await page.waitForTimeout(150);
+    await page.keyboard.press("Backspace");
+    await page.waitForTimeout(600);
+    const bodyAfterClear = frame.locator(".se-section-text .se-text-paragraph").first();
+    if ((await bodyAfterClear.count().catch(() => 0)) > 0) {
+      await bodyAfterClear.click({ timeout: 3000 }).catch(() => undefined);
+    }
+    let bodyOk = false;
+    try {
+      await page.evaluate(async (text) => {
+        await navigator.clipboard.writeText(text);
+      }, content.body);
+      await page.keyboard.press("Control+V");
+      const source = compact(content.body);
+      const head = source.slice(0, Math.min(30, source.length));
+      const tail = source.slice(-Math.min(30, source.length));
+      for (let i = 0; i < 14; i++) {
+        await page.waitForTimeout(500);
+        const pasted = (await frame.locator(".se-section-text").allInnerTexts().catch(() => [])).join("\n");
+        const got = compact(pasted);
+        if (got.length >= source.length * 0.95 && got.includes(head) && got.includes(tail)) {
+          bodyOk = true;
+          break;
+        }
+      }
+    } catch {
+      bodyOk = false;
+    }
+    if (!bodyOk) {
+      bodyOk = await typeInto(
+        frame,
+        [".se-section-text .se-text-paragraph", '.se-component-content [contenteditable="true"]'],
+        content.body,
+        page,
+        true,
+      );
+    }
+
+    // 이미지 첨부 (최대 3장)
+    const files = localImagePaths(content.images);
+    if (bodyOk && files.length) {
+      for (const file of files.slice(0, 3)) {
+        try {
+          const imageBtn = frame.locator(".se-image-toolbar-button").first();
+          if ((await imageBtn.count().catch(() => 0)) === 0) break;
+          const chooserPromise = page.waitForEvent("filechooser", { timeout: 5000 });
+          await imageBtn
+            .click({ timeout: 4000 })
+            .catch(async () => {
+              await imageBtn.evaluate((el) => (el as HTMLElement).click());
+            });
+          const chooser = await chooserPromise;
+          if (!chooser) break;
+          await chooser.setFiles(file);
+          await page.waitForTimeout(4500);
+          await page.keyboard.press("Escape").catch(() => undefined);
+          await page.waitForTimeout(400);
+        } catch {
+          break;
+        }
+      }
+    }
+    if (!bodyOk) {
+      const shot = await saveDebugShot(page, `cafe-${content.id}`);
+      return { ok: false, error: `제목/본문 입력에 실패했습니다.${shot ? ` 스크린샷: ${shot}` : ""}` };
+    }
+
+    // 등록 버튼 (a.BaseButton--skinGreen) → 성공 시 글 보기 URL로 리다이렉트
+    const clicked = await clickVisibleButton(
+      page,
+      'a[role="button"][class*="BaseButton--skinGreen"], button[class*="BaseButton--skinGreen"]',
+      ["등록"],
+    );
+    if (!clicked) {
+      const shot = await saveDebugShot(page, `cafe-${content.id}`);
+      return { ok: false, error: `등록 버튼을 찾지 못했습니다.${shot ? ` 스크린샷: ${shot}` : ""}` };
+    }
+    await page.waitForTimeout(5500);
+    const currentUrl = page.url();
+    if (currentUrl.includes("/articles/write") || currentUrl.includes("articles/write")) {
+      const shot = await saveDebugShot(page, `cafe-${content.id}`);
+      const extra = dialogs.length ? `알림: ${dialogs.join(" / ").slice(0, 140)}` : "등록 버튼을 누른 뒤에도 글쓰기 화면에 머물러 있습니다.";
+      return { ok: false, error: `${extra}${shot ? ` 스크린샷: ${shot}` : ""}` };
+    }
+    let externalId: string | undefined;
+    try {
+      let decoded = decodeURIComponent(currentUrl);
+      decoded = decodeURIComponent(decoded);
+      externalId = decoded.match(/articleid=(\d+)/i)?.[1];
+    } catch {
+      /* ignore */
+    }
+    return { ok: true, externalUrl: currentUrl, externalId };
   } catch (e) {
     let shot = "";
     if (page) shot = await saveDebugShot(page, `cafe-${content.id}`);

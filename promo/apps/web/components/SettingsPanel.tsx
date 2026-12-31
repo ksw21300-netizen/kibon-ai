@@ -31,7 +31,8 @@ const CHANNEL_FIELDS: Record<ChannelId, { key: string; label: string; placeholde
   "naver-blog": [{ key: "blog_id", label: "네이버 블로그 아이디", placeholder: "예: cheonggyul_haru (blog.naver.com/아이디)" }],
   "naver-cafe": [
     { key: "cafe_id", label: "카페 ID (URL의 숫자)", placeholder: "예: 12345678" },
-    { key: "menu_id", label: "게시판 menuId", placeholder: "예: 12" },
+    { key: "menu_id", label: "게시판 menuId", placeholder: "예: 716" },
+    { key: "menu_name", label: "게시판 이름", placeholder: "예: 신입-수다방 (글쓰기 화면의 게시판 이름 그대로)" },
   ],
   instagram: [
     { key: "ig_user_id", label: "Instagram 비즈니스 계정 ID", placeholder: "숫자 ID" },
@@ -48,7 +49,7 @@ const CHANNEL_FIELDS: Record<ChannelId, { key: string; label: string; placeholde
 
 const CHANNEL_HELP: Record<ChannelId, string> = {
   "naver-blog": "공개 글쓰기 API가 없어 로그인 세션 기반 브라우저 자동화(베타)로 게시합니다. 먼저 ‘네이버 로그인 창 열기’로 한 번 로그인하세요. 실패 시 스크린샷과 함께 오류가 기록되고, 복사·ZIP 내보내기로 언제든 폴백할 수 있습니다.",
-  "naver-cafe": "카페 글쓰기 화면 주소의 카페 ID와 menuId가 필요합니다. 카페 규칙(홍보 게시판·제목 양식)을 확인하고 사용하세요. 브라우저 자동화(베타)입니다.",
+  "naver-cafe": "카페 ID, 게시판 menuId, 게시판 이름이 필요합니다. 새 카페 글쓰기 화면에서 게시판을 이름으로 선택하고 기본 안내문을 지운 뒤 제목·본문·이미지를 입력해 등록합니다. 카페 규칙(홍보 게시판·제목 양식)을 확인하고 사용하세요. 브라우저 자동화(베타)입니다.",
   instagram: "Meta 개발자 앱에서 Instagram Graph API 권한이 있는 비즈니스 계정 ID와 장기 토큰을 발급받아 입력하세요. 공개 URL(아래 자동화 설정)이 있어야 이미지를 게시할 수 있습니다.",
   threads: "Threads API 사용자 ID와 토큰을 입력하세요. 텍스트/이미지 게시를 지원합니다.",
   youtube: "현재는 제목 3안·썸네일 문구·설명·챕터·대본·썸네일 이미지를 자동 생성합니다. 실제 영상 업로드는 MP4 파일이 필요해 2단계에서 붙입니다.",
