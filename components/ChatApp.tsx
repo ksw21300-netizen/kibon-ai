@@ -5,14 +5,16 @@ import { useSettings } from "@/lib/store";
 import { useSkills } from "@/lib/skill-store";
 import { AUTO_MODEL_ID, DEFAULT_VISION_HELPER_MODEL, modelDisplayName, type ChatMessage, type ModelInfo, type SessionInfo, type Settings } from "@/lib/types";
 import Composer from "./Composer";
+import FilePanel from "./FilePanel";
 import MessageList, { type StreamView, type UiMessage } from "./MessageList";
 import ModelSelect from "./ModelSelect";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
 import WorkspaceBar from "./WorkspaceBar";
-import { ColumnsIcon, DownloadIcon, MenuIcon, ShieldIcon } from "./icons";
+import { ColumnsIcon, DownloadIcon, MenuIcon, PanelRightIcon, ShieldIcon } from "./icons";
 import { BrandMark } from "./Brand";
 import { sessionToMarkdown } from "@/lib/export";
+import { writtenFilePath } from "@/lib/file-refs";
 
 const subscribeNoop = () => () => {};
 
@@ -134,6 +136,9 @@ export default function ChatApp() {
   const [pendingApprovals, setPendingApprovals] = useState<ApprovalInfo[]>([]);
   const [approvalBusy, setApprovalBusy] = useState<string | null>(null);
   const [sharedDraft, setSharedDraft] = useState<SharedDraftPayload | null>(null);
+  const [filePanelOpen, setFilePanelOpen] = useState(false);
+  const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+  const [fileRefreshKey, setFileRefreshKey] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
   const pendingSessionRef = useRef<string | null>(null);
@@ -157,6 +162,23 @@ export default function ChatApp() {
     const list = models.filter((m) => !m.embedding);
     return list.length > 0 ? list : models;
   }, [models]);
+
+  const createdFiles = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const addTools = (tools?: { name: string; args: string; result: string }[] | null) => {
+      for (const tool of tools ?? []) {
+        const filePath = writtenFilePath(tool);
+        if (filePath && !seen.has(filePath)) {
+          seen.add(filePath);
+          list.push(filePath);
+        }
+      }
+    };
+    for (const message of messages) addTools(message.meta?.tools);
+    for (const stream of streams) addTools(stream.tools);
+    return list.reverse();
+  }, [messages, streams]);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -322,9 +344,17 @@ export default function ChatApp() {
     }
   };
 
+  const openFilePanel = useCallback((path: string | null) => {
+    if (path) setSelectedFilePath(path);
+    setFilePanelOpen(true);
+    setFileRefreshKey((n) => n + 1);
+  }, []);
+
   const changeWorkingDir = async (dir: string | null) => {
     setWorkingDir(dir);
+    setSelectedFilePath(null);
     setWorkspaceRefreshKey((n) => n + 1);
+    setFileRefreshKey((n) => n + 1);
     if (activeId) {
       try {
         const res = await fetch(`/api/sessions/${activeId}`, {
@@ -359,6 +389,8 @@ export default function ChatApp() {
     setSidebarOpen(false);
     setWorkingDir(null);
     setRouteInfo(null);
+    setFilePanelOpen(false);
+    setSelectedFilePath(null);
     setScrollSignal((n) => n + 1);
   }
 
@@ -369,6 +401,8 @@ export default function ChatApp() {
     setError(null);
     setNotice(null);
     setStreams([]);
+    setFilePanelOpen(false);
+    setSelectedFilePath(null);
     try {
       const res = await fetch(`/api/sessions/${id}`, { cache: "no-store" });
       if (!res.ok) throw new Error("대화를 불러오지 못했습니다.");
@@ -412,6 +446,8 @@ export default function ChatApp() {
         setNotice(null);
         setWorkingDir(null);
         setRouteInfo(null);
+        setFilePanelOpen(false);
+        setSelectedFilePath(null);
       }
     } catch {
       // ignore
@@ -563,6 +599,12 @@ export default function ChatApp() {
             setStreams((prev) =>
               prev.map((s) => (s.index === si ? { ...s, tools: [...s.tools, event.tool] } : s)),
             );
+            const written = writtenFilePath(event.tool);
+            if (written) {
+              setSelectedFilePath(written);
+              setFilePanelOpen(true);
+              setFileRefreshKey((n) => n + 1);
+            }
           } else if (event.type === "done") {
             completed.add(si);
             if (event.sessionId) {
@@ -616,6 +658,7 @@ export default function ChatApp() {
         }
         setStreams([]);
         setWorkspaceRefreshKey((n) => n + 1);
+        setFileRefreshKey((n) => n + 1);
         if (sessionId) {
           const sid = sessionId;
           const wasAborted = controller.signal.aborted;
@@ -795,7 +838,8 @@ export default function ChatApp() {
         onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line/70 bg-canvas/70 px-3 backdrop-blur-xl sm:h-16 sm:px-6">
           <button
             type="button"
@@ -819,6 +863,29 @@ export default function ChatApp() {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={() => {
+                if (filePanelOpen) {
+                  setFilePanelOpen(false);
+                  return;
+                }
+                if (!selectedFilePath && createdFiles.length > 0) setSelectedFilePath(createdFiles[0]);
+                setFilePanelOpen(true);
+                setFileRefreshKey((n) => n + 1);
+              }}
+              aria-pressed={filePanelOpen}
+              title="파일 미리보기 패널 (만든 파일 · 작업 폴더 파일)"
+              aria-label="파일 미리보기 패널"
+              className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium shadow-sm transition-all ${
+                filePanelOpen
+                  ? "border-accent/40 bg-accent/10 text-ink"
+                  : "border-line/80 bg-surface/80 text-muted hover:border-line hover:bg-surface hover:text-ink"
+              }`}
+            >
+              <PanelRightIcon className="h-4 w-4" />
+              <span className={filePanelOpen ? "hidden" : "hidden lg:inline"}>파일</span>
+            </button>
+            <button
+              type="button"
               onClick={exportChat}
               disabled={!messages.length}
               title="대화 내보내기 (Markdown)"
@@ -831,6 +898,7 @@ export default function ChatApp() {
               models={compareModels}
               value={model}
               loading={loadingModels}
+              compact={filePanelOpen}
               onChange={(m) => {
                 updateSettings({ model: m });
                 if (compareModel === m) {
@@ -852,13 +920,14 @@ export default function ChatApp() {
               }`}
             >
               <ColumnsIcon className="h-4 w-4" />
-              <span className="hidden sm:inline">비교</span>
+              <span className={filePanelOpen ? "hidden" : "hidden sm:inline"}>비교</span>
             </button>
             {compareModel ? (
               <ModelSelect
                 models={compareModels}
                 value={compareModel}
                 loading={loadingModels}
+                compact={filePanelOpen}
                 onChange={(m) => updateSettings({ compareModel: m === model ? "" : m })}
                 onRefresh={() => setModelRefresh((n) => n + 1)}
               />
@@ -866,7 +935,7 @@ export default function ChatApp() {
           </div>
         </header>
 
-        <WorkspaceBar workingDir={workingDir} refreshKey={workspaceRefreshKey} onChange={(dir) => void changeWorkingDir(dir)} />
+        <WorkspaceBar workingDir={workingDir} refreshKey={workspaceRefreshKey} onChange={(dir) => void changeWorkingDir(dir)} onOpenFile={(path) => openFilePanel(path)} />
 
         {modelsError && !streaming ? (
           <div className="border-b border-danger/20 bg-danger/[0.06] px-4 py-2 text-center text-xs text-danger">
@@ -883,6 +952,7 @@ export default function ChatApp() {
           streaming={streaming}
           onRegenerate={regenerate}
           onEdit={editMessage}
+          onOpenFile={(path) => openFilePanel(path)}
         />
 
         <Composer
@@ -896,6 +966,17 @@ export default function ChatApp() {
           onOpenSession={(id) => void openSession(id)}
           onLoopsChanged={() => void loadSessions()}
         />
+        </div>
+        {filePanelOpen ? (
+          <FilePanel
+            dir={workingDir}
+            createdFiles={createdFiles}
+            selectedPath={selectedFilePath}
+            refreshKey={fileRefreshKey}
+            onSelectPath={setSelectedFilePath}
+            onClose={() => setFilePanelOpen(false)}
+          />
+        ) : null}
       </main>
 
       {settingsOpen ? (

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { modelDisplayName, type MessageMeta, type ToolTrace } from "@/lib/types";
+import { toolFilePath } from "@/lib/file-refs";
 import Markdown from "./Markdown";
 import {
   ArrowDownIcon,
@@ -39,6 +40,7 @@ type Props = {
   streaming: boolean;
   onRegenerate: () => void;
   onEdit: (id: number, content: string) => void;
+  onOpenFile: (path: string) => void;
 };
 
 export default function MessageList({
@@ -50,6 +52,7 @@ export default function MessageList({
   streaming,
   onRegenerate,
   onEdit,
+  onOpenFile,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -136,12 +139,13 @@ export default function MessageList({
                     message={m}
                     canRegenerate={canRegenerate && i === lastAssistantIndex}
                     onRegenerate={onRegenerate}
+                    onOpenFile={onOpenFile}
                   />
                 );
               })}
 
               {streams.map((s) => (
-                <StreamingBubble key={s.index} stream={s} />
+                <StreamingBubble key={s.index} stream={s} onOpenFile={onOpenFile} />
               ))}
 
               {danglingUser ? (
@@ -307,10 +311,12 @@ function AssistantBubble({
   message,
   canRegenerate,
   onRegenerate,
+  onOpenFile,
 }: {
   message: UiMessage;
   canRegenerate: boolean;
   onRegenerate: () => void;
+  onOpenFile: (path: string) => void;
 }) {
   return (
     <div className="fade-up group flex gap-3.5">
@@ -343,13 +349,13 @@ function AssistantBubble({
             </span>
           ) : null}
         </div>
-        <MetaLine meta={message.meta} />
+        <MetaLine meta={message.meta} onOpenFile={onOpenFile} />
       </div>
     </div>
   );
 }
 
-function StreamingBubble({ stream }: { stream: StreamView }) {
+function StreamingBubble({ stream, onOpenFile }: { stream: StreamView; onOpenFile: (path: string) => void }) {
   return (
     <div className="fade-up flex gap-3.5">
       <Avatar />
@@ -359,15 +365,7 @@ function StreamingBubble({ stream }: { stream: StreamView }) {
         </div>
         {stream.tools.length ? (
           <div className="mb-2 flex flex-wrap gap-1.5 text-[11px] text-muted">
-            {stream.tools.map((t, i) => (
-              <span
-                key={i}
-                title={`${t.args}\n→ ${t.result}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-line/80 bg-surface/70 px-2 py-0.5"
-              >
-                <WrenchIcon className="h-3 w-3" /> {t.name}
-              </span>
-            ))}
+            <ToolTraceChips tools={stream.tools} onOpenFile={onOpenFile} />
           </div>
         ) : null}
         {stream.reasoning ? (
@@ -395,7 +393,40 @@ function StreamingBubble({ stream }: { stream: StreamView }) {
   );
 }
 
-function MetaLine({ meta }: { meta?: MessageMeta | null }) {
+function ToolTraceChips({ tools, onOpenFile }: { tools: ToolTrace[]; onOpenFile: (path: string) => void }) {
+  return (
+    <>
+      {tools.map((t, i) => {
+        const filePath = toolFilePath(t);
+        if (filePath) {
+          return (
+            <button
+              key={i}
+              type="button"
+              title={`${t.args}\n→ ${t.result}`}
+              onClick={() => onOpenFile(filePath)}
+              className="inline-flex max-w-[240px] items-center gap-1 rounded-lg border border-accent/25 bg-accent/[0.05] px-2 py-0.5 text-muted transition-colors hover:border-accent/50 hover:bg-accent/10 hover:text-ink"
+            >
+              <FileIcon className="h-3 w-3 shrink-0" />
+              <span className="truncate">{filePath}</span>
+            </button>
+          );
+        }
+        return (
+          <span
+            key={i}
+            title={`${t.args}\n→ ${t.result}`}
+            className="inline-flex items-center gap-1 rounded-lg border border-line/70 bg-surface/70 px-2 py-0.5"
+          >
+            <WrenchIcon className="h-3 w-3" /> {t.name}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+function MetaLine({ meta, onOpenFile }: { meta?: MessageMeta | null; onOpenFile: (path: string) => void }) {
   if (!meta) return null;
   const { sources, tools, usage, trimmed } = meta;
   if (!sources?.length && !tools?.length && !trimmed && !usage?.completionTokens) return null;
@@ -405,15 +436,7 @@ function MetaLine({ meta }: { meta?: MessageMeta | null }) {
       {trimmed ? (
         <span className="rounded-lg bg-surface-2/80 px-2 py-0.5">이전 메시지 {trimmed}개 생략</span>
       ) : null}
-      {tools?.map((t, i) => (
-        <span
-          key={i}
-          title={`${t.args}\n→ ${t.result}`}
-          className="inline-flex items-center gap-1 rounded-lg border border-line/70 bg-surface/70 px-2 py-0.5"
-        >
-          <WrenchIcon className="h-3 w-3" /> {t.name}
-        </span>
-      ))}
+      {tools?.length ? <ToolTraceChips tools={tools} onOpenFile={onOpenFile} /> : null}
       {sources?.map((s, i) => (
         <span
           key={i}

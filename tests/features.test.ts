@@ -140,6 +140,128 @@ describe("workspace helpers", () => {
   });
 });
 
+describe("workspace file tree & preview API", () => {
+  it("lists files safely and previews markdown, code, image, binary and raw downloads", async () => {
+    const {
+      getWorkspaceFilePreview,
+      getWorkspaceRawFile,
+      listWorkspaceTree,
+    } = await import("@/lib/workspace");
+    const treeRoute = await import("@/app/api/workspace/tree/route");
+    const fileRoute = await import("@/app/api/workspace/file/route");
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "kibon-files-"));
+    try {
+      fs.mkdirSync(path.join(repo, "src"), { recursive: true });
+      fs.mkdirSync(path.join(repo, "node_modules", "pkg"), { recursive: true });
+      fs.writeFileSync(path.join(repo, "notes.md"), "# Hello\n\n본문");
+      fs.writeFileSync(path.join(repo, "src", "app.ts"), "export const x: number = 1;\n");
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+      fs.writeFileSync(path.join(repo, "image.png"), png);
+      fs.writeFileSync(path.join(repo, "data.bin"), Buffer.from([0, 1, 2, 3, 0, 255]));
+      fs.writeFileSync(path.join(repo, "big.txt"), "a".repeat(300_050));
+      fs.writeFileSync(path.join(repo, "node_modules", "pkg", "index.js"), "module.exports = 1;");
+
+      const tree = listWorkspaceTree(repo);
+      expect(tree.dir).toBe(repo);
+      expect(tree.files.some((f) => f.path === "notes.md")).toBe(true);
+      expect(tree.files.some((f) => f.path === "src/app.ts")).toBe(true);
+      expect(tree.files.some((f) => f.path.includes("node_modules"))).toBe(false);
+      expect(tree.files.some((f) => f.path === "image.png" && f.size === png.length)).toBe(true);
+      expect(tree.truncated).toBe(false);
+
+      const md = getWorkspaceFilePreview(repo, "notes.md");
+      expect(md.kind).toBe("markdown");
+      expect(md.language).toBe("markdown");
+      expect(md.text).toContain("# Hello");
+      expect(md.truncated).toBe(false);
+
+      const code = getWorkspaceFilePreview(repo, "src/app.ts");
+      expect(code.kind).toBe("code");
+      expect(code.language).toBe("typescript");
+      expect(code.text).toContain("export const x");
+
+      const image = getWorkspaceFilePreview(repo, "image.png");
+      expect(image.kind).toBe("image");
+      expect(image.text).toBeUndefined();
+
+      const binary = getWorkspaceFilePreview(repo, "data.bin");
+      expect(binary.kind).toBe("binary");
+
+      const big = getWorkspaceFilePreview(repo, "big.txt");
+      expect(big.kind).toBe("text");
+      expect(big.truncated).toBe(true);
+      expect(big.text?.length).toBe(300_000);
+
+      expect(getWorkspaceRawFile(repo, "image.png").mime).toBe("image/png");
+      expect(() => getWorkspaceFilePreview(repo, "../outside.txt")).toThrow(/작업 폴더 밖/);
+      expect(() => getWorkspaceFilePreview(repo, "missing.md")).toThrow(/파일을 찾을 수 없습니다/);
+
+      const treeRes = await treeRoute.GET(
+        new Request(`http://localhost/api/workspace/tree?dir=${encodeURIComponent(repo)}`),
+      );
+      expect(treeRes.status).toBe(200);
+      const treeJson = (await treeRes.json()) as { dir: string; files: { path: string }[] };
+      expect(treeJson.dir).toBe(repo);
+      expect(treeJson.files.some((f) => f.path === "notes.md")).toBe(true);
+
+      const fileRes = await fileRoute.GET(
+        new Request(
+          `http://localhost/api/workspace/file?dir=${encodeURIComponent(repo)}&path=${encodeURIComponent("src/app.ts")}`,
+        ),
+      );
+      expect(fileRes.status).toBe(200);
+      const fileJson = (await fileRes.json()) as { kind: string; text: string };
+      expect(fileJson.kind).toBe("code");
+      expect(fileJson.text).toContain("export const x");
+
+      const rawRes = await fileRoute.GET(
+        new Request(
+          `http://localhost/api/workspace/file?dir=${encodeURIComponent(repo)}&path=image.png&raw=1&download=1`,
+        ),
+      );
+      expect(rawRes.status).toBe(200);
+      expect(rawRes.headers.get("content-type")).toBe("image/png");
+      expect(rawRes.headers.get("content-disposition")).toContain("attachment");
+      expect(Buffer.from(await rawRes.arrayBuffer())).toEqual(png);
+
+      const badRes = await fileRoute.GET(
+        new Request(
+          `http://localhost/api/workspace/file?dir=${encodeURIComponent(repo)}&path=../outside.txt`,
+        ),
+      );
+      expect(badRes.status).toBe(400);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  it("extracts workspace file paths from tool traces", async () => {
+    const { toolFilePath, writtenFilePath, normalizeFilePath } = await import("@/lib/file-refs");
+    expect(normalizeFilePath("./notes.md")).toBe("notes.md");
+    expect(normalizeFilePath("/api/uploads/a.png")).toBeNull();
+    const writeTool = {
+      name: "write_file",
+      args: JSON.stringify({ path: "notes.md", content: "hi" }),
+      result: "파일에 저장했습니다: notes.md (2 bytes)",
+    };
+    expect(writtenFilePath(writeTool)).toBe("notes.md");
+    expect(toolFilePath(writeTool)).toBe("notes.md");
+    expect(
+      writtenFilePath({ name: "write_file", args: "{}", result: "사용자가 도구 실행을 승인하지 않았습니다." }),
+    ).toBeNull();
+    expect(
+      writtenFilePath({
+        name: "Write",
+        args: JSON.stringify({ file_path: "src/new.ts", content: "x" }),
+        result: "ok",
+      }),
+    ).toBe("src/new.ts");
+    expect(
+      toolFilePath({ name: "read_file", args: JSON.stringify({ path: "README.md" }), result: "# readme" }),
+    ).toBe("README.md");
+  });
+});
+
 describe("enhanced tools and attachments", () => {
   it("writes files, runs commands inside root and blocks path escape", async () => {
     const { runTool } = await import("@/lib/tools");

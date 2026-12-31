@@ -230,3 +230,337 @@ export function browseWorkspace(input?: string | null): WorkspaceBrowse {
     hasAgentsMd: readAgentsMd(start) !== null,
   };
 }
+
+/* ---------------- File tree & preview ---------------- */
+
+const TREE_SKIP_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".next",
+  "dist",
+  "build",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".cache",
+  ".turbo",
+  "coverage",
+  "out",
+  ".idea",
+  ".vscode",
+  "target",
+  ".gradle",
+  ".pytest_cache",
+]);
+const TREE_MAX_FILES = 800;
+const PREVIEW_MAX_BYTES = 1_500_000;
+const PREVIEW_MAX_CHARS = 300_000;
+
+const IMAGE_MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".bmp": "image/bmp",
+  ".avif": "image/avif",
+  ".ico": "image/x-icon",
+};
+
+const TEXT_MIME: Record<string, string> = {
+  ".txt": "text/plain; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".mdx": "text/markdown; charset=utf-8",
+  ".markdown": "text/markdown; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
+  ".tsv": "text/tab-separated-values; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".jsonc": "application/json; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".yml": "text/yaml; charset=utf-8",
+  ".yaml": "text/yaml; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".ts": "text/typescript; charset=utf-8",
+  ".tsx": "text/typescript; charset=utf-8",
+  ".log": "text/plain; charset=utf-8",
+  ".ini": "text/plain; charset=utf-8",
+  ".toml": "text/plain; charset=utf-8",
+  ".sql": "text/plain; charset=utf-8",
+};
+
+const CODE_LANGUAGES: Record<string, string> = {
+  ".ts": "typescript",
+  ".tsx": "tsx",
+  ".js": "javascript",
+  ".jsx": "jsx",
+  ".mjs": "javascript",
+  ".cjs": "javascript",
+  ".json": "json",
+  ".jsonc": "json",
+  ".css": "css",
+  ".scss": "scss",
+  ".less": "less",
+  ".html": "html",
+  ".htm": "html",
+  ".xml": "xml",
+  ".vue": "vue",
+  ".svelte": "svelte",
+  ".py": "python",
+  ".rb": "ruby",
+  ".go": "go",
+  ".rs": "rust",
+  ".java": "java",
+  ".kt": "kotlin",
+  ".c": "c",
+  ".h": "c",
+  ".cpp": "cpp",
+  ".cc": "cpp",
+  ".hpp": "cpp",
+  ".cs": "csharp",
+  ".php": "php",
+  ".sh": "bash",
+  ".zsh": "bash",
+  ".bash": "bash",
+  ".sql": "sql",
+  ".yml": "yaml",
+  ".yaml": "yaml",
+  ".toml": "toml",
+  ".prisma": "prisma",
+};
+
+const TEXT_EXTENSIONS = new Set([
+  ...Object.keys(TEXT_MIME),
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".scss",
+  ".less",
+  ".vue",
+  ".svelte",
+  ".py",
+  ".rb",
+  ".go",
+  ".rs",
+  ".java",
+  ".kt",
+  ".c",
+  ".h",
+  ".cpp",
+  ".cc",
+  ".hpp",
+  ".cs",
+  ".php",
+  ".sh",
+  ".zsh",
+  ".bash",
+  ".toml",
+  ".ini",
+  ".cfg",
+  ".conf",
+  ".env",
+  ".gitignore",
+  ".dockerignore",
+  ".editorconfig",
+  ".prettierrc",
+  ".eslintrc",
+  ".prisma",
+  ".graphql",
+  ".gql",
+  ".proto",
+  ".lock",
+]);
+
+export type WorkspaceTreeFile = {
+  path: string;
+  name: string;
+  size: number;
+};
+
+export type WorkspaceTree = {
+  dir: string;
+  files: WorkspaceTreeFile[];
+  truncated: boolean;
+};
+
+/** List files inside the working folder (skips dependency/build folders). Paths use forward slashes. */
+export function listWorkspaceTree(input?: string | null): WorkspaceTree {
+  const root = input && input.trim() ? resolveWorkingDir(input) : process.cwd();
+  const files: WorkspaceTreeFile[] = [];
+  let truncated = false;
+
+  const walk = (current: string, depth: number) => {
+    if (truncated || depth > 8) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    for (const entry of entries) {
+      if (truncated) return;
+      const abs = path.join(current, entry.name);
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(abs);
+      } catch {
+        continue;
+      }
+      if (stat.isDirectory()) {
+        if (TREE_SKIP_DIRS.has(entry.name)) continue;
+        if (entry.name === "backups" && depth > 0 && path.basename(current) === "data") continue;
+        walk(abs, depth + 1);
+      } else if (stat.isFile()) {
+        if (files.length >= TREE_MAX_FILES) {
+          truncated = true;
+          return;
+        }
+        const rel = path.relative(root, abs).split(path.sep).join("/");
+        files.push({ path: rel, name: entry.name, size: stat.size });
+      }
+    }
+  };
+
+  walk(root, 0);
+  return { dir: root, files, truncated };
+}
+
+function resolveWorkspaceFilePath(dir: string | null | undefined, relPath: string): { root: string; abs: string } {
+  const root = dir && dir.trim() ? resolveWorkingDir(dir) : process.cwd();
+  const clean = String(relPath ?? "").trim();
+  if (!clean) throw new Error("파일 경로가 비어 있습니다.");
+  const abs = path.isAbsolute(clean) ? path.resolve(clean) : path.resolve(root, clean);
+  const rootWithSep = root.endsWith(path.sep) ? root : root + path.sep;
+  if (abs !== root && !abs.startsWith(rootWithSep)) {
+    throw new Error("작업 폴더 밖의 파일은 열 수 없습니다.");
+  }
+  return { root, abs };
+}
+
+function isProbablyBinary(buffer: Buffer): boolean {
+  const len = Math.min(buffer.length, 4096);
+  let control = 0;
+  for (let i = 0; i < len; i++) {
+    const b = buffer[i];
+    if (b === 0) return true;
+    if (b < 7 || (b > 13 && b < 32)) control += 1;
+  }
+  return len > 0 && control / len > 0.3;
+}
+
+export type WorkspaceFileKind = "markdown" | "code" | "text" | "image" | "pdf" | "binary";
+
+export type WorkspaceFilePreview = {
+  dir: string;
+  path: string;
+  name: string;
+  kind: WorkspaceFileKind;
+  language: string | null;
+  size: number;
+  mtime: string;
+  text?: string;
+  truncated?: boolean;
+};
+
+const MARKDOWN_EXTS = new Set([".md", ".mdx", ".markdown"]);
+
+export function getWorkspaceFilePreview(dir: string | null | undefined, relPath: string): WorkspaceFilePreview {
+  const { root, abs } = resolveWorkspaceFilePath(dir, relPath);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(abs);
+  } catch {
+    throw new Error(`파일을 찾을 수 없습니다: ${relPath}`);
+  }
+  if (stat.isDirectory()) throw new Error("폴더가 아닌 파일 경로를 선택하세요.");
+  if (!stat.isFile()) throw new Error("파일이 아닙니다.");
+
+  const normalized = path.relative(root, abs).split(path.sep).join("/");
+  const name = path.basename(abs);
+  const ext = path.extname(name).toLowerCase();
+  const lowerName = name.toLowerCase();
+
+  let kind: WorkspaceFileKind;
+  let language: string | null = null;
+  if (IMAGE_MIME[ext]) {
+    kind = "image";
+  } else if (ext === ".pdf") {
+    kind = "pdf";
+  } else if (MARKDOWN_EXTS.has(ext)) {
+    kind = "markdown";
+    language = "markdown";
+  } else if (CODE_LANGUAGES[ext]) {
+    kind = "code";
+    language = CODE_LANGUAGES[ext];
+  } else if (TEXT_EXTENSIONS.has(ext) || lowerName.startsWith(".env") || lowerName === "license" || lowerName === "readme") {
+    kind = "text";
+  } else {
+    kind = "binary";
+  }
+
+  const base: WorkspaceFilePreview = {
+    dir: root,
+    path: normalized,
+    name,
+    kind,
+    language,
+    size: stat.size,
+    mtime: stat.mtime.toISOString(),
+  };
+
+  if (kind === "image" || kind === "pdf") return base;
+
+  const bytesToRead = Math.min(stat.size, PREVIEW_MAX_BYTES);
+  const buffer = Buffer.alloc(bytesToRead);
+  if (bytesToRead > 0) {
+    const fd = fs.openSync(abs, "r");
+    try {
+      fs.readSync(fd, buffer, 0, bytesToRead, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  if (kind === "binary") {
+    if (isProbablyBinary(buffer)) return base;
+    kind = "text";
+  }
+
+  let text = buffer.toString("utf8");
+  const truncated = stat.size > bytesToRead || text.length > PREVIEW_MAX_CHARS;
+  if (text.length > PREVIEW_MAX_CHARS) text = text.slice(0, PREVIEW_MAX_CHARS);
+  return {
+    ...base,
+    kind,
+    text,
+    truncated,
+  };
+}
+
+export type WorkspaceRawFile = {
+  absPath: string;
+  name: string;
+  mime: string;
+  size: number;
+};
+
+export function getWorkspaceRawFile(dir: string | null | undefined, relPath: string): WorkspaceRawFile {
+  const { abs } = resolveWorkspaceFilePath(dir, relPath);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(abs);
+  } catch {
+    throw new Error(`파일을 찾을 수 없습니다: ${relPath}`);
+  }
+  if (!stat.isFile()) throw new Error("파일이 아닙니다.");
+  if (stat.size > 50_000_000) throw new Error("파일이 너무 큽니다 (50MB 초과).");
+  const name = path.basename(abs);
+  const ext = path.extname(name).toLowerCase();
+  const mime = IMAGE_MIME[ext] ?? TEXT_MIME[ext] ?? (ext === ".pdf" ? "application/pdf" : "application/octet-stream");
+  return { absPath: abs, name, mime, size: stat.size };
+}

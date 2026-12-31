@@ -27,6 +27,7 @@ type Props = {
   workingDir: string | null;
   refreshKey: number;
   onChange: (dir: string | null) => void;
+  onOpenFile?: (path: string) => void;
 };
 
 function baseName(p: string): string {
@@ -34,7 +35,7 @@ function baseName(p: string): string {
   return parts[parts.length - 1] ?? p;
 }
 
-export default function WorkspaceBar({ workingDir, refreshKey, onChange }: Props) {
+export default function WorkspaceBar({ workingDir, refreshKey, onChange, onOpenFile }: Props) {
   const [summary, setSummary] = useState<DiffData | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -374,27 +375,48 @@ export default function WorkspaceBar({ workingDir, refreshKey, onChange }: Props
                       </p>
                     ) : (
                       <ul className="flex flex-wrap gap-1.5">
-                        {diff.files.map((f) => (
-                          <li
-                            key={`${f.code}:${f.path}`}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-line/80 bg-canvas/60 px-2 py-1 font-mono text-[10.5px]"
-                          >
-                            <span
-                              className={`font-semibold ${
-                                f.code.includes("D")
-                                  ? "text-danger"
-                                  : f.untracked
-                                    ? "text-emerald-600 dark:text-emerald-400"
-                                    : "text-accent"
-                              }`}
-                            >
-                              {f.status}
-                            </span>
-                            <span className="max-w-[260px] truncate" title={f.path}>
-                              {f.path}
-                            </span>
-                          </li>
-                        ))}
+                        {diff.files.map((f) => {
+                          const body = (
+                            <>
+                              <span
+                                className={`font-semibold ${
+                                  f.code.includes("D")
+                                    ? "text-danger"
+                                    : f.untracked
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-accent"
+                                }`}
+                              >
+                                {f.status}
+                              </span>
+                              <span className="max-w-[260px] truncate" title={f.path}>
+                                {f.path}
+                              </span>
+                            </>
+                          );
+                          const clickable = Boolean(onOpenFile) && !f.code.includes("D");
+                          return (
+                            <li key={`${f.code}:${f.path}`}>
+                              {clickable ? (
+                                <button
+                                  type="button"
+                                  title="파일 미리보기"
+                                  onClick={() => {
+                                    onOpenFile?.(f.path);
+                                    setDiffOpen(false);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-line/80 bg-canvas/60 px-2 py-1 font-mono text-[10.5px] transition-colors hover:border-accent/40 hover:bg-accent/[0.06] hover:text-ink"
+                                >
+                                  {body}
+                                </button>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 rounded-lg border border-line/80 bg-canvas/60 px-2 py-1 font-mono text-[10.5px]">
+                                  {body}
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                     {diff.diff ? (
