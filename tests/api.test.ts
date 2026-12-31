@@ -37,6 +37,9 @@ let chatHandler: Handler = (_body, _rec, res) => {
 let chatRoute: typeof import("@/app/api/chat/route");
 let sessionsRoute: typeof import("@/app/api/sessions/route");
 let sessionRoute: typeof import("@/app/api/sessions/[id]/route");
+let titleRoute: typeof import("@/app/api/sessions/[id]/title/route");
+let modelsRoute: typeof import("@/app/api/models/route");
+let hermesStatusRoute: typeof import("@/app/api/hermes/status/route");
 
 let seq = 0;
 function chunk(
@@ -141,6 +144,9 @@ beforeAll(async () => {
   chatRoute = await import("@/app/api/chat/route");
   sessionsRoute = await import("@/app/api/sessions/route");
   sessionRoute = await import("@/app/api/sessions/[id]/route");
+  titleRoute = await import("@/app/api/sessions/[id]/title/route");
+  modelsRoute = await import("@/app/api/models/route");
+  hermesStatusRoute = await import("@/app/api/hermes/status/route");
 });
 
 afterAll(async () => {
@@ -606,6 +612,207 @@ setTimeout(() => process.exit(0), 8000);
       fs.rmSync(fake, { force: true });
       fs.rmSync(capture, { force: true });
       fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("streams Hermes Agent models, persists and resumes the Hermes session, and resets on edit", async () => {
+    const hermesHome = path.join(tmpDir, "hermes-home");
+    const profileDir = path.join(hermesHome, "profiles", "javis");
+    fs.mkdirSync(profileDir, { recursive: true });
+    fs.writeFileSync(path.join(hermesHome, "active_profile"), "javis\n");
+    fs.writeFileSync(
+      path.join(profileDir, "config.yaml"),
+      "model:\n  default: gpt-6.2-sol\n  provider: openai-codex\n  base_url: https://chatgpt.com/backend-api/codex\n",
+    );
+
+    const fake = path.join(tmpDir, "fake-hermes.cjs");
+    const capture = path.join(tmpDir, "hermes-calls.jsonl");
+    fs.writeFileSync(
+      fake,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const NL = String.fromCharCode(10);
+const args = process.argv.slice(2);
+if (process.env.FAKE_HERMES_CAPTURE) fs.appendFileSync(process.env.FAKE_HERMES_CAPTURE, JSON.stringify(args) + NL);
+const send = (o) => process.stdout.write(JSON.stringify(o) + NL);
+const prompt = args[args.indexOf("-q") + 1] || "";
+const resumeIdx = args.indexOf("--resume");
+const resumeId = resumeIdx >= 0 ? args[resumeIdx + 1] : "";
+process.stderr.write("  Bitwarden Secrets Manager: applied 4 secrets" + NL);
+send({ type: "system", subtype: "init", model: "", session_id: "" });
+if (prompt.includes("TOOL_TEST")) {
+  send({ type: "tool_use", name: "terminal", tool_call_id: "call_1", input: { command: "echo ok" } });
+  send({ type: "tool_result", name: "terminal", tool_call_id: "call_1", output: JSON.stringify({ output: "ok", exit_code: 0, error: null }), is_error: false });
+}
+if (prompt.includes("수정된 질문")) {
+  send({ type: "text", text: "수정 " });
+  send({ type: "text", text: "답변" });
+  send({ type: "result", session_id: "hermes-local-2", exit_code: 0, text: "수정 답변", tokens: { input: 33, output: 2, total: 35 } });
+} else if (resumeIdx >= 0) {
+  send({ type: "text", text: "이어서 " });
+  send({ type: "text", text: "답변" });
+  send({ type: "result", session_id: resumeId, exit_code: 0, text: "이어서 답변", tokens: { input: 41, output: 3, total: 44 } });
+} else {
+  send({ type: "text", text: "헤르메스 " });
+  send({ type: "text", text: "답변" });
+  send({ type: "result", session_id: "hermes-local-1", exit_code: 0, text: "헤르메스 답변", tokens: { input: 30, output: 4, total: 34 } });
+}
+`,
+      { mode: 0o755 },
+    );
+
+    const prevCli = process.env.HERMES_CLI_PATH;
+    const prevHome = process.env.HERMES_HOME;
+    const prevCapture = process.env.FAKE_HERMES_CAPTURE;
+    process.env.HERMES_CLI_PATH = fake;
+    process.env.HERMES_HOME = hermesHome;
+    process.env.FAKE_HERMES_CAPTURE = capture;
+    try {
+      const first = await postChat({
+        model: "hermes-agent",
+        toolsEnabled: true,
+        toolsModels: ["hermes-agent"],
+        visionModels: ["hermes-agent"],
+        system: "기본 시스템",
+        messages: [{ role: "user", content: "TOOL_TEST 안녕" }],
+      });
+      expect(requests.length).toBe(0);
+      expect(first.errors.length).toBe(0);
+      expect(first.deltas.map((e) => e.delta).join("")).toBe("헤르메스 답변");
+      const firstDone = first.done[0];
+      expect(firstDone.content).toBe("헤르메스 답변");
+      expect(firstDone.meta.usage.promptTokens).toBe(30);
+      expect(firstDone.meta.usage.completionTokens).toBe(4);
+      expect(first.tools.length).toBe(1);
+      expect(first.tools[0].tool.name).toBe("terminal");
+      expect(first.tools[0].tool.result).toBe("ok");
+      const sessionId = firstDone.sessionId as string;
+
+      let db = new Database(dbPath, { readonly: true });
+      let sessionRow = db.prepare("select hermes_session_id, model from sessions where id = ?").get(sessionId) as {
+        hermes_session_id: string | null;
+        model: string;
+      };
+      let userRows = db
+        .prepare("select id, role from messages where session_id = ? order by id")
+        .all(sessionId) as { id: number; role: string }[];
+      db.close();
+      expect(sessionRow.hermes_session_id).toBe("hermes-local-1");
+      expect(sessionRow.model).toBe("hermes-agent");
+      expect(userRows.map((r) => r.role)).toEqual(["user", "assistant"]);
+      const firstArgs = JSON.parse(fs.readFileSync(capture, "utf8").trim().split("\n")[0]) as string[];
+      expect(firstArgs.slice(0, 2)).toEqual(["chat", "-q"]);
+      expect(firstArgs).toContain("--format");
+      expect(firstArgs).toContain("stream-json");
+      const firstPrompt = firstArgs[firstArgs.indexOf("-q") + 1];
+      expect(firstPrompt).toContain("기본 시스템");
+      expect(firstPrompt).toContain("TOOL_TEST 안녕");
+      expect(firstArgs).toContain("--yolo");
+      expect(firstArgs).not.toContain("--resume");
+
+      const second = await postChat({
+        sessionId,
+        model: "hermes-agent",
+        messages: [
+          { role: "user", content: "TOOL_TEST 안녕" },
+          { role: "assistant", content: "헤르메스 답변" },
+          { role: "user", content: "이어서" },
+        ],
+      });
+      expect(second.done[0].content).toBe("이어서 답변");
+      const lines = fs.readFileSync(capture, "utf8").trim().split("\n");
+      const secondArgs = JSON.parse(lines[lines.length - 1]) as string[];
+      expect(secondArgs).toContain("--resume");
+      expect(secondArgs[secondArgs.indexOf("--resume") + 1]).toBe("hermes-local-1");
+      const secondPrompt = secondArgs[secondArgs.indexOf("-q") + 1];
+      expect(secondPrompt).toBe("이어서");
+      expect(secondPrompt).not.toContain("TOOL_TEST 안녕");
+      expect(secondPrompt).not.toContain("기본 시스템");
+
+      db = new Database(dbPath, { readonly: true });
+      userRows = db
+        .prepare("select id, role from messages where session_id = ? order by id")
+        .all(sessionId) as { id: number; role: string }[];
+      db.close();
+      const secondUserId = userRows[2].id;
+      const edited = await postChat({
+        sessionId,
+        model: "hermes-agent",
+        editMessage: true,
+        fromMessageId: secondUserId,
+        messages: [
+          { role: "user", content: "TOOL_TEST 안녕" },
+          { role: "assistant", content: "헤르메스 답변" },
+          { role: "user", content: "수정된 질문" },
+        ],
+      });
+      expect(edited.done[0].content).toBe("수정 답변");
+      const editedLines = fs.readFileSync(capture, "utf8").trim().split("\n");
+      const editArgs = JSON.parse(editedLines[editedLines.length - 1]) as string[];
+      expect(editArgs).not.toContain("--resume");
+      const editPrompt = editArgs[editArgs.indexOf("-q") + 1];
+      expect(editPrompt).toContain("TOOL_TEST 안녕");
+      expect(editPrompt).toContain("수정된 질문");
+
+      db = new Database(dbPath, { readonly: true });
+      sessionRow = db.prepare("select hermes_session_id, model from sessions where id = ?").get(sessionId) as {
+        hermes_session_id: string | null;
+        model: string;
+      };
+      const editedMessages = db
+        .prepare("select role, content from messages where session_id = ? order by id")
+        .all(sessionId) as { role: string; content: string }[];
+      db.close();
+      expect(sessionRow.hermes_session_id).toBe("hermes-local-2");
+      expect(editedMessages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+      expect(editedMessages[2].content).toBe("수정된 질문");
+      expect(editedMessages[3].content).toBe("수정 답변");
+
+      // Title is derived locally for Hermes (no extra Hermes session call).
+      const callsBeforeTitle = fs.readFileSync(capture, "utf8").trim().split("\n").length;
+      const titleRes = await titleRoute.POST(
+        new Request(`http://localhost:3000/api/sessions/${sessionId}/title`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model: "hermes-agent" }),
+        }),
+        { params: Promise.resolve({ id: sessionId }) },
+      );
+      expect(titleRes.status).toBe(200);
+      const titleJson = (await titleRes.json()) as { session: { title: string } };
+      expect(titleJson.session.title).toContain("안녕");
+      expect(fs.readFileSync(capture, "utf8").trim().split("\n").length).toBe(callsBeforeTitle);
+
+      // Models list + status route expose Hermes.
+      chatHandler = (_body, rec, res) => {
+        if (rec.url === "/v1/models") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ data: [{ id: "remote-model" }] }));
+          return;
+        }
+        res.writeHead(500);
+        res.end("no");
+      };
+      const modelsRes = await modelsRoute.GET(
+        new Request(`http://localhost:3000/api/models?baseUrl=${encodeURIComponent(`http://127.0.0.1:${port}/v1`)}`),
+      );
+      const modelsJson = (await modelsRes.json()) as { models: { id: string; provider?: string }[] };
+      expect(modelsJson.models.some((m) => m.id === "hermes-agent" && m.provider === "hermes")).toBe(true);
+      const statusRes = await hermesStatusRoute.GET(new Request("http://localhost:3000/api/hermes/status"));
+      const statusJson = (await statusRes.json()) as { installed: boolean; loggedIn: boolean; profile: string | null };
+      expect(statusJson.installed).toBe(true);
+      expect(statusJson.loggedIn).toBe(true);
+      expect(statusJson.profile).toBe("javis");
+    } finally {
+      if (prevCli === undefined) delete process.env.HERMES_CLI_PATH;
+      else process.env.HERMES_CLI_PATH = prevCli;
+      if (prevHome === undefined) delete process.env.HERMES_HOME;
+      else process.env.HERMES_HOME = prevHome;
+      if (prevCapture === undefined) delete process.env.FAKE_HERMES_CAPTURE;
+      else process.env.FAKE_HERMES_CAPTURE = prevCapture;
+      fs.rmSync(fake, { force: true });
+      fs.rmSync(capture, { force: true });
+      fs.rmSync(hermesHome, { recursive: true, force: true });
     }
   });
 

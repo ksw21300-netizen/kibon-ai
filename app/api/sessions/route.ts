@@ -24,6 +24,7 @@ export async function POST(request: Request) {
     model: body.model ?? "",
     system: body.system ?? "",
     temperature: typeof body.temperature === "number" ? body.temperature : null,
+    hermesSessionId: null,
     createdAt: now,
     updatedAt: now,
   };

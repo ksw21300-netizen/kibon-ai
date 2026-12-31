@@ -1,15 +1,26 @@
 import OpenAI from "openai";
 import { listClaudeModels } from "@/lib/claude";
 import { listCodexModels } from "@/lib/codex";
+import { listHermesModels } from "@/lib/hermes";
 import { DEFAULT_BASE_URL, type ModelInfo } from "@/lib/types";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const baseUrl = (url.searchParams.get("baseUrl") || DEFAULT_BASE_URL).replace(/\/+$/, "");
   const apiKey = url.searchParams.get("apiKey") || "ollama";
-  const [claudeModels, codexModels] = await Promise.all([listClaudeModels(), listCodexModels()]);
-  const subscriptionModels = [...claudeModels, ...codexModels];
-  const subscriptionSource = claudeModels.length ? "claude" : codexModels.length ? "codex" : "ollama";
+  const [claudeModels, codexModels, hermesModels] = await Promise.all([
+    listClaudeModels(),
+    listCodexModels(),
+    listHermesModels(),
+  ]);
+  const subscriptionModels = [...claudeModels, ...codexModels, ...hermesModels];
+  const subscriptionSource = claudeModels.length
+    ? "claude"
+    : codexModels.length
+      ? "codex"
+      : hermesModels.length
+        ? "hermes"
+        : "ollama";
 
   // 1) Ollama native API gives richer info (size, context length, capabilities, running models)
   const root = baseUrl.replace(/\/v1$/, "");

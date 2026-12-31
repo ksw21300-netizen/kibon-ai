@@ -74,7 +74,7 @@ export type Settings = {
   imageModel: string;
 };
 
-export type ModelProvider = "ollama" | "openai" | "claude" | "codex";
+export type ModelProvider = "ollama" | "openai" | "claude" | "codex" | "hermes";
 
 export type ModelInfo = {
   id: string;
@@ -159,8 +159,25 @@ export function codexModelDisplayName(slug: string, displayName?: string): strin
   return /^codex\b/i.test(name) ? name : `Codex ${name}`;
 }
 
+/** Local Hermes Agent profile exposed as a chat model (owns its own model/provider/tools/memory). */
+export const HERMES_MODEL_ID = "hermes-agent";
+
+export const HERMES_MODELS: ModelInfo[] = [
+  {
+    id: HERMES_MODEL_ID,
+    label: "Hermes Agent",
+    provider: "hermes",
+    capabilities: ["tools", "vision"],
+  },
+];
+
+export function isHermesModel(id?: string | null): boolean {
+  return id === HERMES_MODEL_ID;
+}
+
 export function modelDisplayName(id?: string | null): string {
   if (!id) return "";
+  if (isHermesModel(id)) return "Hermes Agent";
   if (isCodexSubscriptionModel(id)) return codexModelDisplayName(codexModelSlug(id));
   return CLAUDE_MODELS.find((m) => m.id === id)?.label ?? id;
 }

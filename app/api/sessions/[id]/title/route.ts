@@ -2,9 +2,10 @@ import { asc, eq } from "drizzle-orm";
 import OpenAI from "openai";
 import { claudeComplete, friendlyClaudeError } from "@/lib/claude";
 import { codexComplete, friendlyCodexError } from "@/lib/codex";
+import { friendlyHermesError } from "@/lib/hermes";
 import { db, schema } from "@/lib/db";
 import { toSessionInfo } from "@/lib/serialize";
-import { DEFAULT_BASE_URL, isClaudeSubscriptionModel, isCodexSubscriptionModel } from "@/lib/types";
+import { DEFAULT_BASE_URL, isClaudeSubscriptionModel, isCodexSubscriptionModel, isHermesModel } from "@/lib/types";
 
 const TITLE_SYSTEM =
   "대화 내용을 요약해 한국어 제목을 만들어라. 20자 이내, 따옴표·마침표 없이 제목만 한 줄로 답하라.";
@@ -43,7 +44,16 @@ export async function POST(request: Request, { params }: Params) {
 
   try {
     let rawTitle = "";
-    if (isClaudeSubscriptionModel(model)) {
+    if (isHermesModel(model)) {
+      // Avoid spawning an extra Hermes session just for the title; derive it locally.
+      const userText = rows.find((m) => m.role === "user")?.content ?? excerpt;
+      rawTitle = userText
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/[#>*_`~]+/g, " ")
+        .trim();
+      if (!rawTitle) rawTitle = "새 대화";
+    } else if (isClaudeSubscriptionModel(model)) {
       rawTitle = await claudeComplete({
         model: "claude-haiku",
         system: TITLE_SYSTEM,
@@ -92,7 +102,9 @@ export async function POST(request: Request, { params }: Params) {
           ? friendlyClaudeError(message)
           : isCodexSubscriptionModel(model)
             ? friendlyCodexError(message)
-            : message,
+            : isHermesModel(model)
+              ? friendlyHermesError(message)
+              : message,
       },
       { status: 502 },
     );

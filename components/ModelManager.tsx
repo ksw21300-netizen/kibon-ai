@@ -23,6 +23,15 @@ type CodexStatusInfo = {
   authMethod: string | null;
 };
 
+type HermesStatusInfo = {
+  installed: boolean;
+  loggedIn: boolean;
+  model: string | null;
+  provider: string | null;
+  profile: string | null;
+  gatewayRunning: boolean;
+};
+
 const CAP_LABELS: Record<string, string> = {
   tools: "도구",
   vision: "이미지",
@@ -52,11 +61,14 @@ export default function ModelManager({ models, onRefresh }: Props) {
   const [claudeFailed, setClaudeFailed] = useState(false);
   const [codexStatus, setCodexStatus] = useState<CodexStatusInfo | null>(null);
   const [codexFailed, setCodexFailed] = useState(false);
+  const [hermesStatus, setHermesStatus] = useState<HermesStatusInfo | null>(null);
+  const [hermesFailed, setHermesFailed] = useState(false);
 
   const loadSubscriptionStatuses = useCallback(async () => {
-    const [claudeRes, codexRes] = await Promise.allSettled([
+    const [claudeRes, codexRes, hermesRes] = await Promise.allSettled([
       fetch("/api/claude/status", { cache: "no-store" }),
       fetch("/api/codex/status", { cache: "no-store" }),
+      fetch("/api/hermes/status", { cache: "no-store" }),
     ]);
 
     if (claudeRes.status === "fulfilled" && claudeRes.value.ok) {
@@ -79,6 +91,17 @@ export default function ModelManager({ models, onRefresh }: Props) {
       }
     } else {
       setCodexFailed(true);
+    }
+
+    if (hermesRes.status === "fulfilled" && hermesRes.value.ok) {
+      try {
+        setHermesStatus((await hermesRes.value.json()) as HermesStatusInfo);
+        setHermesFailed(false);
+      } catch {
+        setHermesFailed(true);
+      }
+    } else {
+      setHermesFailed(true);
     }
   }, []);
 
@@ -188,8 +211,51 @@ export default function ModelManager({ models, onRefresh }: Props) {
           ? { label: "로그인 필요", cls: "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300" }
           : { label: "CLI 없음", cls: "border-line bg-surface-2 text-muted" };
 
+  const hermesBadge = hermesFailed
+    ? { label: "확인 불가", cls: "border-line bg-surface-2 text-muted" }
+    : !hermesStatus
+      ? { label: "확인 중…", cls: "border-line bg-surface-2 text-muted" }
+      : !hermesStatus.installed
+        ? { label: "CLI 없음", cls: "border-line bg-surface-2 text-muted" }
+        : hermesStatus.loggedIn
+          ? { label: "연결됨", cls: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" }
+          : { label: "설정 필요", cls: "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300" };
+
   return (
     <div className="space-y-5">
+      <div className="rounded-2xl border border-line/80 bg-canvas/60 p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium">Hermes Agent (로컬 에이전트)</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              이 컴퓨터의 Hermes Agent 활성 프로필을 그대로 사용합니다. 모델 선택에서 Hermes Agent를 고르면
+              Hermes의 SOUL·스킬·메모리·터미널/브라우저 도구로 작업하고 결과를 이 대화로 가져옵니다.
+            </p>
+          </div>
+          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${hermesBadge.cls}`}>
+            {hermesBadge.label}
+          </span>
+        </div>
+        {hermesStatus?.loggedIn ? (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+            {hermesStatus.profile ? `${hermesStatus.profile} 프로필` : "활성 프로필"} 연결됨
+            {hermesStatus.model ? ` · ${hermesStatus.model}` : ""}
+            {hermesStatus.provider ? ` (${hermesStatus.provider})` : ""}
+            {hermesStatus.gatewayRunning ? " · 게이트웨이 실행 중" : ""} · 스트리밍과 도구 실행 결과를 표시합니다.
+          </p>
+        ) : hermesStatus?.installed && !hermesFailed ? (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+            Hermes Agent CLI는 설치되어 있지만 활성 프로필의 모델/프로바이더 설정을 찾지 못했습니다. 터미널에서{" "}
+            <code>hermes setup</code> 또는 <code>hermes model</code>로 설정한 뒤 새로고침하세요.
+          </p>
+        ) : hermesStatus && !hermesStatus.installed && !hermesFailed ? (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+            Hermes Agent가 필요합니다. Hermes Agent 앱을 설치하거나 <code>HERMES_CLI_PATH</code> 환경변수로 CLI 경로를
+            지정하세요.
+          </p>
+        ) : null}
+      </div>
+
       <div className="rounded-2xl border border-line/80 bg-canvas/60 p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -269,7 +335,8 @@ export default function ModelManager({ models, onRefresh }: Props) {
           {models.map((m) => {
             const isClaude = m.provider === "claude";
             const isCodex = m.provider === "codex";
-            const isSubscription = isClaude || isCodex;
+            const isHermes = m.provider === "hermes";
+            const isSubscription = isClaude || isCodex || isHermes;
             return (
               <li key={m.id} className="flex items-center gap-2 rounded-2xl border border-line/80 bg-canvas/60 px-3 py-2">
                 <span
@@ -278,9 +345,11 @@ export default function ModelManager({ models, onRefresh }: Props) {
                       ? "Claude 구독 모델"
                       : isCodex
                         ? "ChatGPT Codex 모델"
-                        : m.running
-                          ? "메모리에 로드됨"
-                          : "메모리에 없음"
+                        : isHermes
+                          ? "Hermes Agent 모델"
+                          : m.running
+                            ? "메모리에 로드됨"
+                            : "메모리에 없음"
                   }
                   className={`h-2 w-2 shrink-0 rounded-full ${
                     isSubscription ? "bg-accent" : m.running ? "bg-emerald-500" : "bg-line"
@@ -297,12 +366,16 @@ export default function ModelManager({ models, onRefresh }: Props) {
                       <span className="shrink-0 rounded-md bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
                         Codex
                       </span>
+                    ) : isHermes ? (
+                      <span className="shrink-0 rounded-md bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                        Hermes
+                      </span>
                     ) : null}
                   </div>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
                     {isSubscription ? (
                       <span className="font-mono text-[10px]">
-                        {m.id} · {isClaude ? "Claude Code" : "Codex CLI"}
+                        {m.id} · {isClaude ? "Claude Code" : isCodex ? "Codex CLI" : "Hermes CLI"}
                       </span>
                     ) : null}
                     {m.size ? <span>{formatBytes(m.size)}</span> : null}

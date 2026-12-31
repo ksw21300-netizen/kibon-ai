@@ -7,7 +7,7 @@ export type SkillInfo = {
   id: string;
   name: string;
   description: string;
-  /** Short machine source: project | agents | claude | codex | cloudroom | custom */
+  /** Short machine source: project | agents | claude | codex | hermes | cloudroom | custom */
   source: string;
   /** Human readable folder label */
   sourceLabel: string;
@@ -28,6 +28,37 @@ type SkillRoot = {
 const MAX_SKILL_FILE_BYTES = 512 * 1024;
 const MAX_SKILL_CONTENT_CHARS = 12_000;
 const MAX_TOTAL_PROMPT_CHARS = 36_000;
+
+function hermesSkillRoots(home: string): SkillRoot[] {
+  const base = process.env.HERMES_HOME?.trim()
+    ? path.resolve(process.env.HERMES_HOME.trim())
+    : path.join(home, ".hermes");
+  let profile = process.env.HERMES_PROFILE?.trim() || "";
+  if (!profile) {
+    try {
+      const raw = fs.readFileSync(path.join(base, "active_profile"), "utf8").trim();
+      profile = raw.split(/\r?\n/)[0]?.trim() || "";
+    } catch {
+      // No active profile file; still scan the shared Hermes skills folder.
+    }
+  }
+  const roots: SkillRoot[] = [];
+  if (profile) {
+    roots.push({
+      dir: path.join(base, "profiles", profile, "skills"),
+      source: "hermes",
+      sourceLabel: `Hermes (${profile}) 스킬`,
+      maxDepth: 4,
+    });
+  }
+  roots.push({
+    dir: path.join(base, "skills"),
+    source: "hermes",
+    sourceLabel: "~/.hermes/skills",
+    maxDepth: 4,
+  });
+  return roots;
+}
 
 function skillRoots(): SkillRoot[] {
   const home = os.homedir();
@@ -60,6 +91,7 @@ function skillRoots(): SkillRoot[] {
     { dir: path.join(home, ".agents", "skills"), source: "agents", sourceLabel: "~/.agents/skills", maxDepth: 3 },
     { dir: path.join(home, ".claude", "skills"), source: "claude", sourceLabel: "~/.claude/skills", maxDepth: 3 },
     { dir: path.join(home, ".codex", "skills"), source: "codex", sourceLabel: "~/.codex/skills", maxDepth: 3 },
+    ...hermesSkillRoots(home),
     {
       dir: path.join(home, ".gui-cloudroom", "runtime", "global-skills"),
       source: "cloudroom",

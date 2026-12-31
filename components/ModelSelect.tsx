@@ -23,8 +23,11 @@ export default function ModelSelect({ models, value, loading, onChange, onRefres
   const showValue = value && !hasValue;
   const claudeModels = models.filter((m) => m.provider === "claude");
   const codexModels = models.filter((m) => m.provider === "codex");
-  const otherModels = models.filter((m) => m.provider !== "claude" && m.provider !== "codex");
-  const hasSubscription = claudeModels.length > 0 || codexModels.length > 0;
+  const hermesModels = models.filter((m) => m.provider === "hermes");
+  const otherModels = models.filter(
+    (m) => m.provider !== "claude" && m.provider !== "codex" && m.provider !== "hermes",
+  );
+  const hasSubscription = claudeModels.length > 0 || codexModels.length > 0 || hermesModels.length > 0;
 
   return (
     <div className="flex items-center gap-1.5">
@@ -50,6 +53,15 @@ export default function ModelSelect({ models, value, loading, onChange, onRefres
           {codexModels.length > 0 ? (
             <optgroup label="ChatGPT Codex (Codex CLI)">
               {codexModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label ?? modelDisplayName(m.id)}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          {hermesModels.length > 0 ? (
+            <optgroup label="Hermes Agent (로컬 에이전트)">
+              {hermesModels.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.label ?? modelDisplayName(m.id)}
                 </option>

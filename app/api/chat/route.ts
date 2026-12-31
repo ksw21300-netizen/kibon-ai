@@ -10,6 +10,7 @@ import type {
 } from "openai/resources/chat/completions";
 import { friendlyClaudeError, runClaudeStreaming } from "@/lib/claude";
 import { friendlyCodexError, runCodexStreaming } from "@/lib/codex";
+import { buildHermesPrompt, friendlyHermesError, runHermesStreaming } from "@/lib/hermes";
 import { trimHistory } from "@/lib/context";
 import { db, schema } from "@/lib/db";
 import { searchKnowledge } from "@/lib/rag";
@@ -17,6 +18,7 @@ import {
   RESPONSE_STYLES,
   isClaudeSubscriptionModel,
   isCodexSubscriptionModel,
+  isHermesModel,
   type MessageMeta,
   type Settings,
   type ToolTrace,
@@ -130,10 +132,17 @@ export async function POST(request: Request) {
   const now = new Date();
   let sessionId = body.sessionId ? String(body.sessionId) : null;
   let created = false;
+  let previousModel: string | null = null;
+  let existingHermesSessionId: string | null = null;
 
   if (sessionId) {
     const found = db.select().from(schema.sessions).where(eq(schema.sessions.id, sessionId)).get();
-    if (!found) sessionId = null;
+    if (!found) {
+      sessionId = null;
+    } else {
+      previousModel = found.model;
+      existingHermesSessionId = found.hermesSessionId ?? null;
+    }
   }
   if (!sessionId) {
     sessionId = randomUUID();
@@ -152,6 +161,7 @@ export async function POST(request: Request) {
   }
 
   let userMessageSaved = false;
+  let resetHistory = false;
   const editId = typeof body.fromMessageId === "number" ? body.fromMessageId : null;
   if (editId && sessionId) {
     const existing = db
@@ -167,6 +177,7 @@ export async function POST(request: Request) {
       if (body.editMessage && existing.content !== last.content) {
         db.update(schema.messages).set({ content: last.content }).where(eq(schema.messages.id, editId)).run();
       }
+      resetHistory = true;
       userMessageSaved = true;
     }
   }
@@ -176,15 +187,32 @@ export async function POST(request: Request) {
       .run();
   }
 
+  const hermesPrimary = isHermesModel(model);
+  const carryHermesSessionId =
+    hermesPrimary && !created && previousModel === model && !resetHistory ? existingHermesSessionId : null;
+
   db.update(schema.sessions)
-    .set({ model, system, temperature, updatedAt: now })
+    .set({
+      model,
+      system,
+      temperature,
+      updatedAt: now,
+      ...(hermesPrimary ? { hermesSessionId: carryHermesSessionId } : {}),
+    })
     .where(eq(schema.sessions.id, sessionId))
     .run();
 
   // ---- system prompt: style + active skills + knowledge ----
+  // Hermes keeps its own SOUL/skills/memory; only pass Kibon add-ons (custom prompt, style,
+  // selected skills, knowledge) as extra instructions instead of replacing its system prompt.
+  const hermesExtraParts: string[] = [];
   const styleHint = RESPONSE_STYLES.find((s) => s.id === responseStyle)?.hint ?? "";
   let systemPrompt = system.trim();
-  if (styleHint) systemPrompt = systemPrompt ? `${systemPrompt}\n\n${styleHint}` : styleHint;
+  if (styleHint) {
+    systemPrompt = systemPrompt ? `${systemPrompt}\n\n${styleHint}` : styleHint;
+    hermesExtraParts.push(styleHint);
+  }
+  if (system.trim() && system.trim() !== DEFAULT_SYSTEM) hermesExtraParts.push(system.trim());
 
   const skillIds = Array.isArray(body.skillIds)
     ? body.skillIds.filter((x): x is string => typeof x === "string" && x.trim().length > 0)
@@ -193,7 +221,10 @@ export async function POST(request: Request) {
     try {
       const selectedSkills = loadSkills(skillIds);
       const skillPrompt = buildSkillsPrompt(selectedSkills);
-      if (skillPrompt) systemPrompt = systemPrompt ? `${systemPrompt}\n\n${skillPrompt}` : skillPrompt;
+      if (skillPrompt) {
+        systemPrompt = systemPrompt ? `${systemPrompt}\n\n${skillPrompt}` : skillPrompt;
+        hermesExtraParts.push(skillPrompt);
+      }
     } catch {
       // Missing/unreadable skill files should not block chat.
     }
@@ -216,15 +247,22 @@ export async function POST(request: Request) {
           `아래는 사용자의 지식창고에서 검색한 참고 자료입니다. 질문에 답할 때 이 자료를 우선 활용하고, ` +
           `자료를 사용했으면 파일명을 밝히세요. 자료에 없는 내용은 추측하지 마세요.\n\n${context}`;
         systemPrompt = systemPrompt ? `${systemPrompt}\n\n${ragPrompt}` : ragPrompt;
+        hermesExtraParts.push(ragPrompt);
       }
     } catch (error) {
       notice = error instanceof Error ? error.message : String(error);
     }
   }
 
+  const hermesExtras = hermesExtraParts.join("\n\n");
+
   if (messages.some((m) => m.content.includes("](/api/uploads/"))) {
     const blind = modelList.filter(
-      (m) => !isClaudeSubscriptionModel(m) && !isCodexSubscriptionModel(m) && !visionSet.has(m),
+      (m) =>
+        !isClaudeSubscriptionModel(m) &&
+        !isCodexSubscriptionModel(m) &&
+        !isHermesModel(m) &&
+        !visionSet.has(m),
     );
     const bridgeReady = ollama && Boolean(visionHelperModel);
     const blindWithoutBridge = bridgeReady ? [] : blind;
@@ -308,7 +346,10 @@ export async function POST(request: Request) {
           trimmed,
           appUrl,
           toolDefs,
+          hermesResumeId: m === model && hermesPrimary ? carryHermesSessionId : null,
+          hermesExtras,
         };
+        if (isHermesModel(m)) return runHermesModel(args);
         if (isClaudeSubscriptionModel(m)) return runClaudeModel(args);
         if (isCodexSubscriptionModel(m)) return runCodexModel(args);
         return runModel(args);
@@ -361,6 +402,8 @@ type RunArgs = {
   trimmed: number;
   appUrl: string;
   toolDefs: ChatCompletionTool[];
+  hermesResumeId: string | null;
+  hermesExtras: string;
 };
 
 async function runModel(args: RunArgs): Promise<void> {
@@ -683,6 +726,50 @@ async function runClaudeModel(args: RunArgs): Promise<void> {
     result.reasoning,
     failedError,
     "Claude 모델이 빈 답변을 보냈습니다. 다시 시도해 보세요.",
+  );
+}
+
+async function runHermesModel(args: RunArgs): Promise<void> {
+  const { streamIndex, send, request } = args;
+  const startedAt = Date.now();
+  const usage: Usage = {};
+  let failedError: string | null = null;
+
+  const { prompt, imagePath } = buildHermesPrompt({
+    messages: args.trimmedMessages,
+    resume: Boolean(args.hermesResumeId),
+    extraInstructions: args.hermesExtras,
+    uploadsDir: UPLOADS_DIR,
+  });
+
+  const result = await runHermesStreaming({
+    prompt,
+    resumeId: args.hermesResumeId,
+    imagePath,
+    signal: request.signal,
+    onDelta: (delta) => send({ type: "delta", stream: streamIndex, delta }),
+    onTool: (tool) => send({ type: "tool", stream: streamIndex, tool }),
+  });
+
+  if (result.promptTokens) usage.promptTokens = result.promptTokens;
+  if (result.completionTokens) usage.completionTokens = result.completionTokens;
+  if (result.error) failedError = friendlyHermesError(result.error);
+  if (result.sessionId && !result.error) {
+    db.update(schema.sessions)
+      .set({ hermesSessionId: result.sessionId })
+      .where(eq(schema.sessions.id, args.sessionId))
+      .run();
+  }
+
+  await finalizeSubscriptionModel(
+    args,
+    startedAt,
+    result.tools,
+    usage,
+    result.content,
+    "",
+    failedError,
+    "Hermes Agent가 빈 답변을 보냈습니다. 다시 시도해 보세요.",
   );
 }
 

@@ -16,11 +16,12 @@ ChatGPT처럼 쓰지만 대화는 내 컴퓨터의 SQLite(`data/chat.db`)에만 
 - **대화 검색(⌘K)** · 제목 자동 생성 · 이름 변경
 - **프롬프트 라이브러리** (빠른 작업 + 내 저장 프롬프트)
 - **플러그인 (로컬 MCP)**: 입력창의 **플러그인** 버튼에서 로컬 stdio MCP 서버를 추가·켜기·끄기·삭제합니다. 켠 서버의 도구가 모든 모델의 도구 목록에 자동으로 추가됩니다 (`<플러그인>__<도구>` 이름)
-- **스킬 (SKILL.md)**: 입력창의 **스킬** 버튼에서 프로젝트 `skills/`·`~/.agents/skills`·`~/.claude/skills`·`~/.codex/skills`·Cloudroom 전역 스킬을 찾아 켭니다. 선택한 스킬 지침이 다음 메시지부터 모든 모델의 시스템 프롬프트에 들어갑니다
+- **스킬 (SKILL.md)**: 입력창의 **스킬** 버튼에서 프로젝트 `skills/`·`~/.agents/skills`·`~/.claude/skills`·`~/.codex/skills`·Hermes 프로필 스킬·Cloudroom 전역 스킬을 찾아 켭니다. 선택한 스킬 지침이 다음 메시지부터 모든 모델의 시스템 프롬프트(또는 Hermes 추가 지침)에 들어갑니다
 - **루프 (예약 자동 실행)**: 입력창의 **루프** 버튼에서 "N분마다" 또는 "매일 HH:MM(한국 시간)"으로 프롬프트를 예약합니다. **지금 실행**도 가능하고, 결과는 `루프: 이름` 대화로 저장됩니다. 자동 실행은 Kibon Chat 서버가 켜져 있는 동안 동작합니다
 - **비교 모드** (두 모델에 같은 질문을 동시에 · 이미지 인식은 모델별로 적용)
 - **Claude 구독 연동**: 컴퓨터에 설치·로그인된 **Claude Code CLI**의 Claude Pro/Max 구독을 그대로 사용합니다. 모델 선택의 `Claude 구독 (Claude Code)` 그룹에서 Claude Sonnet·Opus·Haiku를 고르면 스트리밍, 사고 과정, 이미지 인식, 도구(사진 보정 포함), 제목 자동 생성까지 모두 구독으로 동작합니다 (API 키 불필요, `claude auth login` 필요)
 - **ChatGPT Codex 연동**: 컴퓨터에 설치·로그인된 **Codex CLI**(`codex login`)의 ChatGPT 계정을 그대로 사용합니다. 모델 선택의 `ChatGPT Codex (Codex CLI)` 그룹에서 Codex GPT 모델을 고르면 스트리밍, 사고 과정, 이미지 인식, 도구(사진 보정 포함), 제목 자동 생성까지 ChatGPT 계정으로 동작합니다 (API 키 불필요, `codex login status`로 확인)
+- **Hermes Agent 연동 (A안)**: 이 컴퓨터의 **Hermes Agent CLI** 활성 프로필을 그대로 사용합니다. 모델 선택의 `Hermes Agent (로컬 에이전트)` 그룹에서 **Hermes Agent**를 고르면 Slack에서 지시하듯 작업을 보내고, Hermes의 SOUL·스킬·메모리·터미널/브라우저/웹 도구가 실행한 과정(도구 배지)과 스트리밍 결과를 이 대화로 받습니다. 대화는 Hermes 세션과 이어지고(`--resume`), 수정·다시 생성·모델 전환 시 전체 대화로 새 Hermes 세션을 시작합니다. Hermes가 자체적으로 쓰는 모델/프로바이더/구독을 그대로 따르므로 Kibon의 API 키는 필요 없습니다 (`hermes status`로 확인)
 - **모델 관리** (Ollama 모델 받기 진행률 · 삭제) · 컨텍스트/토큰/keep_alive 설정
 - **토큰·속도(tok/s) 표시**, 테마(시스템/밝게/어둡게), 모바일 레이아웃
 - 프리셋: Ollama, MLX, DeepSeek, Qwen

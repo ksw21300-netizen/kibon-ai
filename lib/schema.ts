@@ -6,6 +6,8 @@ export const sessions = sqliteTable("sessions", {
   model: text("model").notNull().default(""),
   system: text("system").notNull().default(""),
   temperature: real("temperature"),
+  /** Hermes Agent session id used to continue this chat through `hermes chat --resume`. */
+  hermesSessionId: text("hermes_session_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });

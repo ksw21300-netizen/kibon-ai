@@ -289,13 +289,13 @@ export default function ChatApp() {
 
     const supportsVisionFor = (id: string) => {
       const info = models.find((m) => m.id === id);
-      if (info?.provider === "claude" || info?.provider === "codex") return true;
+      if (info?.provider === "claude" || info?.provider === "codex" || info?.provider === "hermes") return true;
       if (info?.capabilities && info.capabilities.length > 0) return info.capabilities.includes("vision");
       return true;
     };
     const supportsToolsFor = (id: string) => {
       const info = models.find((m) => m.id === id);
-      if (info?.provider === "claude" || info?.provider === "codex") return true;
+      if (info?.provider === "claude" || info?.provider === "codex" || info?.provider === "hermes") return true;
       if (info?.capabilities && info.capabilities.length > 0) return info.capabilities.includes("tools");
       return true;
     };
@@ -303,7 +303,7 @@ export default function ChatApp() {
     const visionModels = modelsToRun.filter((m) => supportsVisionFor(m));
     const toolsModels = toolsEnabled ? modelsToRun.filter((m) => supportsToolsFor(m)) : [];
     const visionHelperModel =
-      models.find((m) => m.provider !== "claude" && m.provider !== "codex" && !m.embedding && m.capabilities?.includes("vision"))?.id ??
+      models.find((m) => m.provider !== "claude" && m.provider !== "codex" && m.provider !== "hermes" && !m.embedding && m.capabilities?.includes("vision"))?.id ??
       DEFAULT_VISION_HELPER_MODEL;
 
     try {

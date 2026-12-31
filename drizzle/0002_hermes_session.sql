@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `hermes_session_id` text;
