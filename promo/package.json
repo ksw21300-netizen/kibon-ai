@@ -1,0 +1,11 @@
+{
+  "name": "kibon-promo",
+  "private": true,
+  "packageManager": "pnpm@12.16.1",
+  "scripts": {
+    "dev": "pnpm --filter @kibon/web dev",
+    "dev:worker": "pnpm --filter @kibon/worker dev",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test"
+  }
+}

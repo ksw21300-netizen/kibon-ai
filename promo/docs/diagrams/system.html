@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1680px; height: 940px; }
+  body {
+    font-family: "Noto Sans KR", "WenQuanYi Zen Hei", sans-serif;
+    background: #f4f6fa;
+    color: #0f172a;
+    padding: 44px 64px 40px;
+    position: relative;
+    overflow: hidden;
+  }
+  .bg-grid {
+    position: absolute; inset: 0;
+    background-image: linear-gradient(#e6ebf2 1px, transparent 1px), linear-gradient(90deg, #e6ebf2 1px, transparent 1px);
+    background-size: 40px 40px; opacity: .45; pointer-events: none;
+  }
+  .bg-glow { position: absolute; width: 560px; height: 560px; border-radius: 50%; filter: blur(120px); opacity: .16; pointer-events: none; }
+  .glow1 { background: #ef4b25; top: -220px; left: -160px; }
+  .glow2 { background: #2563eb; top: -260px; right: -120px; }
+
+  header { position: relative; display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 30px; }
+  .brandline { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 800; letter-spacing: 1.6px; color: #ef4b25; }
+  .kmark { width: 24px; height: 24px; border-radius: 7px; background: #ef4b25; color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 900; letter-spacing: 0; }
+  h1 { font-size: 38px; font-weight: 800; letter-spacing: -1px; margin-top: 12px; line-height: 1.2; }
+  h1 em { font-style: normal; color: #ef4b25; }
+  .sub { font-size: 16px; color: #5b6779; margin-top: 10px; font-weight: 500; }
+  .agency {
+    background: #0f172a; color: #fff; border-radius: 16px; padding: 14px 20px; width: 372px;
+    box-shadow: 0 12px 28px rgba(15,23,42,.18);
+  }
+  .agency .t { font-size: 12px; font-weight: 800; letter-spacing: 1.4px; color: #fb9a7f; }
+  .agency .d { font-size: 13.5px; color: #cbd5e1; margin-top: 4px; line-height: 1.5; }
+  .agency .d b { color: #fff; font-weight: 700; }
+
+  .flow { position: relative; display: flex; gap: 0; align-items: stretch; }
+  .card {
+    flex: 1; background: #fff; border: 1px solid #e2e8f0; border-radius: 20px; padding: 22px 20px 18px;
+    box-shadow: 0 10px 26px rgba(15,23,42,.07); position: relative; display: flex; flex-direction: column;
+  }
+  .card::before {
+    content: ""; position: absolute; left: 20px; right: 20px; top: 0; height: 4px; border-radius: 0 0 4px 4px; background: var(--c);
+  }
+  .cardhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .num { width: 30px; height: 30px; border-radius: 10px; background: var(--bg); color: var(--c); font-weight: 900; font-size: 13px; display: grid; place-items: center; }
+  .phase { margin-left: auto; font-size: 11px; font-weight: 800; color: var(--c); background: var(--bg); padding: 4px 8px; border-radius: 99px; white-space: nowrap; }
+  .card h2 { font-size: 21px; font-weight: 800; letter-spacing: -.5px; }
+  .card .en { font-size: 12.5px; font-weight: 700; color: var(--c); letter-spacing: .2px; margin-top: 2px; margin-bottom: 14px; }
+  .card ul { list-style: none; display: grid; gap: 9px; margin-top: 4px; }
+  .card li { font-size: 13.5px; color: #3b4759; line-height: 1.45; padding-left: 15px; position: relative; font-weight: 500; }
+  .card li::before { content: ""; position: absolute; left: 0; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--c); opacity: .75; }
+  .card li b { color: #0f172a; font-weight: 700; }
+  .card .foot { margin-top: auto; padding-top: 14px; border-top: 1px dashed #e2e8f0; font-size: 12px; color: #64748b; line-height: 1.45; }
+  .arrow { width: 23px; display: grid; place-items: center; flex: none; }
+  .arrow svg { width: 18px; height: 18px; color: #94a3b8; }
+
+  .channels {
+    margin-top: 24px; background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 16px 22px 15px;
+    box-shadow: 0 8px 22px rgba(15,23,42,.05);
+  }
+  .ch-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; }
+  .ch-title { font-size: 14px; font-weight: 800; color: #334155; }
+  .ch-title span { color: #94a3b8; font-weight: 600; margin-left: 8px; font-size: 12.5px; }
+  .legend { display: flex; gap: 16px; font-size: 12px; font-weight: 700; color: #475569; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: #1e293b; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 99px; padding: 7px 13px; }
+  .chip i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .api i { background: #2563eb; } .browser i { background: #7c3aed; } .export i { background: #94a3b8; }
+
+  .loop {
+    margin-top: 16px; background: linear-gradient(90deg, #ecfdf5, #f0fdfa 55%, #eff6ff);
+    border: 1px solid #a7f3d0; border-radius: 14px; padding: 13px 20px; display: flex; align-items: center; gap: 14px;
+  }
+  .loop .icon { width: 32px; height: 32px; border-radius: 10px; background: #0d9488; color: #fff; display: grid; place-items: center; font-size: 18px; font-weight: 800; flex: none; }
+  .loop .txt { font-size: 14px; font-weight: 700; color: #0f766e; }
+  .loop .txt span { color: #475569; font-weight: 500; }
+  .loop .right { margin-left: auto; font-size: 12px; color: #64748b; font-weight: 600; }
+
+  .platform {
+    margin-top: 18px; background: #0f172a; border-radius: 20px; padding: 18px 22px 20px; color: #fff;
+    box-shadow: 0 14px 30px rgba(15,23,42,.2); position: relative; overflow: hidden;
+  }
+  .platform::after { content: ""; position: absolute; width: 340px; height: 340px; border-radius: 50%; background: #ef4b25; filter: blur(110px); opacity: .22; right: -80px; bottom: -180px; }
+  .plat-title { font-size: 12px; font-weight: 800; letter-spacing: 1.5px; color: #94a3b8; margin-bottom: 12px; }
+  .plat-grid { display: grid; grid-template-columns: 1.15fr 1.1fr 1.2fr .9fr 1.45fr; gap: 14px; position: relative; z-index: 1; }
+  .pbox { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 12px 13px; }
+  .pbox .k { font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #fb9a7f; }
+  .pbox .v { font-size: 13.5px; font-weight: 700; margin-top: 4px; }
+  .pbox .d { font-size: 11.5px; color: #94a3b8; margin-top: 4px; line-height: 1.45; font-weight: 500; }
+</style>
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="bg-glow glow1"></div>
+  <div class="bg-glow glow2"></div>
+
+  <header>
+    <div>
+      <div class="brandline"><span class="kmark">K</span> KIBON PROMO · SYSTEM BLUEPRINT</div>
+      <h1>원 소스, <em>전 채널 폭발</em> — AI 홍보 플랫폼 구조</h1>
+      <div class="sub">상품·자료 하나를 채널별 네이티브 콘텐츠로 증식시키고, 배포·측정·학습까지 하나의 루프로.</div>
+    </div>
+    <div class="agency">
+      <div class="t">AGENCY OS · 멀티테넌트</div>
+      <div class="d"><b>워크스페이스 → 고객사 → 캠페인</b><br>팀 권한 · 고객 승인 · 화이트라벨 리포트 · 크레딧</div>
+    </div>
+  </header>
+
+  <section class="flow">
+    <div class="card" style="--c:#ef4b25; --bg:#fff1ec;">
+      <div class="cardhead"><div class="num">01</div><div class="phase">Phase 1</div></div>
+      <h2>자산 수집</h2>
+      <div class="en">Asset Vault · Content DNA</div>
+      <ul>
+        <li>상품·<b>사진·상세페이지·후기·FAQ</b> 수집</li>
+        <li>AI가 <b>Content DNA</b> 추출</li>
+        <li>사실·USP·타깃·톤·금지표현</li>
+        <li>버전 관리로 <b>모든 생성의 근거</b> 추적</li>
+      </ul>
+      <div class="foot">환각 방지의 기준점</div>
+    </div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div>
+
+    <div class="card" style="--c:#d97706; --bg:#fef3e2;">
+      <div class="cardhead"><div class="num">02</div><div class="phase">Phase 1</div></div>
+      <h2>기획 · 노출 전략</h2>
+      <div class="en">Keyword Radar + Campaign Planner</div>
+      <ul>
+        <li>네이버·구글 <b>키워드 발굴·클러스터</b></li>
+        <li>검색 의도·난이도·지역 분석</li>
+        <li><b>발행 캘린더 · 채널 믹스</b></li>
+        <li>퍼널: 인지 → 관심 → 전환</li>
+      </ul>
+      <div class="foot">C-Rank · D.I.A. · E-E-A-T 규칙 반영</div>
+    </div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div>
+
+    <div class="card" style="--c:#7c3aed; --bg:#f1ebff;">
+      <div class="cardhead"><div class="num">03</div><div class="phase">Phase 1</div></div>
+      <h2>콘텐츠 생산 · 검수</h2>
+      <div class="en">AI Content Studio + Review</div>
+      <ul>
+        <li><b>채널별 네이티브 콘텐츠</b> + 변형 A/B</li>
+        <li>카드 이미지·리사이즈·문구 오버레이</li>
+        <li>AI 검수 4종: <b>사실·규정·규격·품질</b></li>
+        <li>사람 승인 워크플로</li>
+      </ul>
+      <div class="foot">1개 캠페인 → 19+ 채널 자산</div>
+    </div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div>
+
+    <div class="card" style="--c:#2563eb; --bg:#e8f0ff;">
+      <div class="cardhead"><div class="num">04</div><div class="phase">P1 C → P2 A/B</div></div>
+      <h2>배포</h2>
+      <div class="en">Distribution Hub</div>
+      <ul>
+        <li><b>A</b> 공식 API 자동 게시</li>
+        <li><b>B</b> 브라우저 세션 (네이버 블로그·카페)</li>
+        <li><b>C</b> 복사·이미지 ZIP 내보내기</li>
+        <li>예약 스케줄러 · 재시도 · 수동 폴백</li>
+      </ul>
+      <div class="foot">자동화가 깨져도 업무는 멈추지 않는다</div>
+    </div>
+    <div class="arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></div>
+
+    <div class="card" style="--c:#0d9488; --bg:#e2f7f3;">
+      <div class="cardhead"><div class="num">05</div><div class="phase">Phase 3</div></div>
+      <h2>성과 학습</h2>
+      <div class="en">Analytics &amp; Learning Loop</div>
+      <ul>
+        <li>조회·저장·공유·클릭·전환·<b>순위 수집</b></li>
+        <li>UTM·단축링크 어트리뷰션</li>
+        <li><b>승리 패턴 추출</b> → 가중치 학습</li>
+        <li>클라이언트 리포트 · 다음 캠페인 추천</li>
+      </ul>
+      <div class="foot">캠페인을 반복할수록 더 잘 터진다</div>
+    </div>
+  </section>
+
+  <section class="channels">
+    <div class="ch-top">
+      <div class="ch-title">배포 채널 <span>채널마다 규격이 다르다 — ChannelSpec이 생성·검수를 강제</span></div>
+      <div class="legend">
+        <span><i style="background:#2563eb"></i>A 공식 API</span>
+        <span><i style="background:#7c3aed"></i>B 브라우저 세션</span>
+        <span><i style="background:#94a3b8"></i>C 내보내기</span>
+      </div>
+    </div>
+    <div class="chips">
+      <span class="chip browser"><i></i>네이버 블로그</span>
+      <span class="chip browser"><i></i>네이버 카페</span>
+      <span class="chip browser"><i></i>네이버 플레이스</span>
+      <span class="chip export"><i></i>스마트스토어</span>
+      <span class="chip api"><i></i>인스타그램</span>
+      <span class="chip api"><i></i>스레드</span>
+      <span class="chip api"><i></i>유튜브 롱폼 · 쇼츠</span>
+      <span class="chip export"><i></i>구글 SEO 아티클</span>
+      <span class="chip api"><i></i>구글 비즈니스</span>
+      <span class="chip api"><i></i>워드프레스</span>
+      <span class="chip browser"><i></i>티스토리</span>
+      <span class="chip api"><i></i>X</span>
+      <span class="chip export"><i></i>보도자료</span>
+      <span class="chip export"><i></i>뉴스레터</span>
+    </div>
+  </section>
+
+  <div class="loop">
+    <div class="icon">↺</div>
+    <div class="txt">학습 루프 <span>— 성과 데이터에서 승리 패턴(제목·훅·길이·발행시간·CTA·키워드)을 뽑아 다음 기획과 프롬프트 버전에 반영</span></div>
+    <div class="right">Phase 3 · 데이터가 쌓일수록 정확</div>
+  </div>
+
+  <section class="platform">
+    <div class="plat-title">PLATFORM · 시스템 레이어</div>
+    <div class="plat-grid">
+      <div class="pbox">
+        <div class="k">WEB</div><div class="v">Next.js 16 · TS · Tailwind</div>
+        <div class="d">대시보드 · 스튜디오 · 승인함 · 리포트 · API</div>
+      </div>
+      <div class="pbox">
+        <div class="k">WORKER</div><div class="v">Node + Playwright</div>
+        <div class="d">예약 발행 · 브라우저 자동화 · 지표 수집</div>
+      </div>
+      <div class="pbox">
+        <div class="k">DATA</div><div class="v">PostgreSQL + pgvector</div>
+        <div class="d">멀티테넌트 · 임베딩 검색 · pg-boss 작업 큐</div>
+      </div>
+      <div class="pbox">
+        <div class="k">STORAGE</div><div class="v">S3 / R2</div>
+        <div class="d">사진 · 영상 · ZIP · 리포트</div>
+      </div>
+      <div class="pbox">
+        <div class="k">AI GATEWAY</div><div class="v">LLM · 이미지 · 임베딩</div>
+        <div class="d">프로바이더 교체 가능 — OpenAI 호환(로컬 Ollama) · Claude · Gemini · Venice</div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>
