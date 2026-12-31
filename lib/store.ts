@@ -19,6 +19,9 @@ export const DEFAULT_SETTINGS: Settings = {
   ragEnabled: false,
   embeddingModel: DEFAULT_EMBEDDING_MODEL,
   compareModel: "",
+  imageBackend: "filter",
+  imageEndpoint: "http://localhost:8081/v1",
+  imageModel: "image-edit",
 };
 
 type SettingsStore = Settings & {

@@ -1,0 +1,516 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import Database from "better-sqlite3";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("next/server", () => ({ connection: async () => {} }));
+
+const ROOT = process.cwd();
+const UPLOADS = path.join(ROOT, "data", "uploads");
+const tinyPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+type Recorded = {
+  url: string;
+  method: string;
+  body: any;
+  headers: http.IncomingHttpHeaders;
+};
+type Handler = (body: any, rec: Recorded, res: http.ServerResponse) => void | Promise<void>;
+
+let tmpDir = "";
+let dbPath = "";
+let server: http.Server;
+let port = 0;
+let requests: Recorded[] = [];
+let chatHandler: Handler = (_body, _rec, res) => {
+  res.writeHead(500);
+  res.end("no handler");
+};
+
+let chatRoute: typeof import("@/app/api/chat/route");
+let sessionsRoute: typeof import("@/app/api/sessions/route");
+let sessionRoute: typeof import("@/app/api/sessions/[id]/route");
+
+let seq = 0;
+function chunk(
+  model: string,
+  delta: Record<string, unknown>,
+  finish: string | null = null,
+  usage?: { prompt_tokens: number; completion_tokens: number },
+) {
+  const obj: Record<string, unknown> = {
+    id: `chatcmpl-${++seq}`,
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1000),
+    model,
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  };
+  if (usage) obj.usage = { ...usage, total_tokens: usage.prompt_tokens + usage.completion_tokens };
+  return obj;
+}
+
+function sse(res: http.ServerResponse, frames: Record<string, unknown>[]) {
+  res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache" });
+  for (const frame of frames) res.write(`data: ${JSON.stringify(frame)}\n\n`);
+  res.write("data: [DONE]\n\n");
+  res.end();
+}
+
+async function readEvents(res: Response): Promise<any[]> {
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  const events: any[] = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx: number;
+    while ((idx = buf.indexOf("\n\n")) !== -1) {
+      const raw = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      const line = raw.split("\n").find((l) => l.startsWith("data: "));
+      if (line) events.push(JSON.parse(line.slice(6)));
+    }
+  }
+  return events;
+}
+
+async function postChat(body: Record<string, unknown>) {
+  const res = await chatRoute.POST(
+    new Request("http://localhost:3000/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        apiKey: "test",
+        model: "test-model",
+        temperature: 0.2,
+        maxTokens: 256,
+        toolsEnabled: true,
+        ...body,
+      }),
+    }),
+  );
+  expect(res.status).toBe(200);
+  const events = await readEvents(res);
+  return {
+    events,
+    done: events.filter((e) => e.type === "done"),
+    errors: events.filter((e) => e.type === "error"),
+    tools: events.filter((e) => e.type === "tool"),
+    notices: events.filter((e) => e.type === "notice"),
+    deltas: events.filter((e) => e.type === "delta"),
+  };
+}
+
+beforeAll(async () => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kibon-api-"));
+  dbPath = path.join(tmpDir, "chat.db");
+  process.env.CHAT_DB_PATH = dbPath;
+
+  server = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const raw = Buffer.concat(chunks).toString("utf8");
+    let body: any = null;
+    try {
+      body = raw ? JSON.parse(raw) : null;
+    } catch {
+      body = raw;
+    }
+    const rec: Recorded = { url: req.url ?? "", method: req.method ?? "", body, headers: req.headers };
+    requests.push(rec);
+    try {
+      await chatHandler(body, rec, res);
+    } catch (error) {
+      res.writeHead(500);
+      res.end(String(error));
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  port = (server.address() as AddressInfo).port;
+
+  chatRoute = await import("@/app/api/chat/route");
+  sessionsRoute = await import("@/app/api/sessions/route");
+  sessionRoute = await import("@/app/api/sessions/[id]/route");
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  requests = [];
+});
+
+describe("POST /api/chat", () => {
+  it("runs tools, accumulates usage, streams reasoning and persists meta.reasoning", async () => {
+    chatHandler = (body, _rec, res) => {
+      const hasToolResult = body.messages.some((m: any) => m.role === "tool");
+      if (!hasToolResult) {
+        sse(res, [
+          chunk(body.model, { reasoning_content: "먼저 현재 시각을 확인합니다." }),
+          chunk(body.model, {
+            tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "get_current_time", arguments: "{}" } }],
+          }),
+          chunk(body.model, {}, "tool_calls", { prompt_tokens: 10, completion_tokens: 5 }),
+        ]);
+      } else {
+        sse(res, [
+          chunk(body.model, { content: "지금 시각을 확인했어요." }),
+          chunk(body.model, {}, "stop", { prompt_tokens: 15, completion_tokens: 7 }),
+        ]);
+      }
+    };
+
+    const result = await postChat({
+      model: "tool-model",
+      messages: [{ role: "user", content: "지금 몇 시야?" }],
+    });
+
+    expect(requests.length).toBe(2);
+    expect(requests[0].url).toBe("/v1/chat/completions");
+    const second = requests[1].body.messages;
+    expect(second.some((m: any) => m.role === "tool" && m.tool_call_id === "call_1")).toBe(true);
+
+    expect(result.tools.length).toBe(1);
+    expect(result.tools[0].tool.name).toBe("get_current_time");
+    expect(result.errors.length).toBe(0);
+    const done = result.done[0];
+    expect(done.content).toBe("지금 시각을 확인했어요.");
+    expect(done.meta.tools[0].name).toBe("get_current_time");
+    expect(done.meta.usage.promptTokens).toBe(25);
+    expect(done.meta.usage.completionTokens).toBe(12);
+    expect(done.meta.reasoning).toContain("먼저 현재 시각을 확인합니다.");
+
+    const db = new Database(dbPath, { readonly: true });
+    const row = db
+      .prepare("select role, meta from messages where session_id = ? order by id")
+      .all(done.sessionId) as { role: string; meta: string | null }[];
+    db.close();
+    expect(row.map((r) => r.role)).toEqual(["user", "assistant"]);
+    const savedMeta = JSON.parse(row[1].meta ?? "{}");
+    expect(savedMeta.reasoning).toContain("먼저 현재 시각을 확인합니다.");
+    expect(savedMeta.usage.promptTokens).toBe(25);
+  });
+
+  it("applies vision capability per model in compare mode", async () => {
+    const visionFile = path.join(UPLOADS, "__test-vision.png");
+    fs.mkdirSync(UPLOADS, { recursive: true });
+    fs.writeFileSync(visionFile, tinyPng);
+    try {
+      chatHandler = (body, _rec, res) => {
+        sse(res, [
+          chunk(body.model, { content: `${body.model} ok` }),
+          chunk(body.model, {}, "stop", { prompt_tokens: 5, completion_tokens: 1 }),
+        ]);
+      };
+      const result = await postChat({
+        model: "vision-model",
+        compareModel: "blind-model",
+        visionModels: ["vision-model"],
+        toolsEnabled: false,
+        messages: [
+          {
+            role: "user",
+            content: "이 사진 설명해줘\n\n![pic](/api/uploads/__test-vision.png)",
+          },
+        ],
+      });
+
+      expect(result.done.length).toBe(2);
+      expect(result.notices.map((n) => n.message).join(" ")).toContain("blind-model");
+      const visionReq = requests.find((r) => r.body.model === "vision-model")!;
+      const blindReq = requests.find((r) => r.body.model === "blind-model")!;
+      const lastVision = visionReq.body.messages[visionReq.body.messages.length - 1];
+      const lastBlind = blindReq.body.messages[blindReq.body.messages.length - 1];
+      expect(Array.isArray(lastVision.content)).toBe(true);
+      expect(JSON.stringify(lastVision.content)).toContain("image_url");
+      expect(typeof lastBlind.content).toBe("string");
+      expect(lastBlind.content).toContain("이미지 첨부");
+    } finally {
+      fs.rmSync(visionFile, { force: true });
+    }
+  });
+
+  it("skips duplicate tool calls and nudges the model to finish", async () => {
+    chatHandler = (body, _rec, res) => {
+      const hasNudge = body.messages.some(
+        (m: any) => m.role === "system" && String(m.content).includes("같은 도구를 반복하지"),
+      );
+      if (hasNudge) {
+        sse(res, [
+          chunk(body.model, { content: "완료" }),
+          chunk(body.model, {}, "stop", { prompt_tokens: 4, completion_tokens: 1 }),
+        ]);
+        return;
+      }
+      sse(res, [
+        chunk(body.model, {
+          tool_calls: [
+            { index: 0, id: `dup_${requests.length}`, type: "function", function: { name: "list_directory", arguments: '{"path":"."}' } },
+          ],
+        }),
+        chunk(body.model, {}, "tool_calls", { prompt_tokens: 3, completion_tokens: 2 }),
+      ]);
+    };
+
+    const result = await postChat({
+      messages: [{ role: "user", content: "폴더에 뭐 있어?" }],
+    });
+
+    expect(requests.length).toBe(3);
+    expect(requests[1].body.tools).toBeDefined();
+    expect(requests[2].body.tools).toBeUndefined();
+    const lastMessages = requests[2].body.messages;
+    expect(
+      lastMessages.some((m: any) => m.role === "tool" && String(m.content).includes("이미 실행했습니다")),
+    ).toBe(true);
+    expect(result.tools.length).toBe(1);
+    expect(result.done[0].content).toBe("완료");
+    expect(result.done[0].meta.tools.length).toBe(1);
+  });
+
+  it("disables tools and adds a nudge on the last tool step", async () => {
+    const expressions = ["1+1", "2+2", "3+3", "4+4"];
+    let n = 0;
+    chatHandler = (body, _rec, res) => {
+      const index = n++;
+      if (index < expressions.length) {
+        sse(res, [
+          chunk(body.model, {
+            tool_calls: [
+              {
+                index: 0,
+                id: `calc_${index}`,
+                type: "function",
+                function: { name: "calculate", arguments: JSON.stringify({ expression: expressions[index] }) },
+              },
+            ],
+          }),
+          chunk(body.model, {}, "tool_calls", { prompt_tokens: 2, completion_tokens: 2 }),
+        ]);
+      } else {
+        sse(res, [
+          chunk(body.model, { content: "끝" }),
+          chunk(body.model, {}, "stop", { prompt_tokens: 2, completion_tokens: 1 }),
+        ]);
+      }
+    };
+
+    const result = await postChat({ messages: [{ role: "user", content: "계산해줘" }] });
+    expect(requests.length).toBe(5);
+    expect(requests[4].body.tools).toBeUndefined();
+    expect(
+      requests[4].body.messages.some(
+        (m: any) => m.role === "system" && String(m.content).includes("도구 호출 한도"),
+      ),
+    ).toBe(true);
+    expect(result.tools.length).toBe(4);
+    expect(result.done[0].content).toBe("끝");
+  });
+
+  it("auto-retries empty reasoning answers via native /api/chat with think:false", async () => {
+    chatHandler = (body, rec, res) => {
+      if (rec.url === "/api/chat") {
+        res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+        for (const frame of [
+          { model: body.model, message: { role: "assistant", content: "정답" }, done: false },
+          { model: body.model, message: { role: "assistant", content: "입니다" }, done: false },
+          {
+            model: body.model,
+            message: { role: "assistant", content: "" },
+            done: true,
+            done_reason: "stop",
+            prompt_eval_count: 11,
+            eval_count: 4,
+          },
+        ]) {
+          res.write(`${JSON.stringify(frame)}\n`);
+        }
+        res.end();
+        return;
+      }
+      sse(res, [
+        chunk(body.model, { reasoning_content: "생각만 하다가 끝났습니다." }),
+        chunk(body.model, {}, "length", { prompt_tokens: 10, completion_tokens: 8 }),
+      ]);
+    };
+
+    const result = await postChat({
+      ollama: true,
+      model: "thinking-model",
+      maxTokens: 64,
+      toolsEnabled: false,
+      messages: [{ role: "user", content: "2+2?" }],
+    });
+
+    expect(requests.length).toBe(2);
+    const native = requests[1];
+    expect(native.url).toBe("/api/chat");
+    expect(native.body.think).toBe(false);
+    expect(native.body.stream).toBe(true);
+    expect(native.body.options.num_predict).toBe(64);
+    expect(native.body.messages[0].role).toBe("system");
+
+    expect(result.deltas.map((e) => e.delta).join("")).toBe("정답입니다");
+    expect(result.errors.length).toBe(0);
+    const done = result.done[0];
+    expect(done.content).toBe("정답입니다");
+    expect(done.meta.usage.promptTokens).toBe(21);
+    expect(done.meta.usage.completionTokens).toBe(12);
+    expect(done.meta.reasoning).toContain("생각만");
+  });
+
+  it("explains empty answers when retry is unavailable (non-Ollama)", async () => {
+    chatHandler = (body, _rec, res) => {
+      sse(res, [
+        chunk(body.model, { reasoning_content: "생각만..." }),
+        chunk(body.model, {}, "length", { prompt_tokens: 5, completion_tokens: 8 }),
+      ]);
+    };
+    const result = await postChat({
+      ollama: false,
+      model: "cloud-thinking",
+      maxTokens: 64,
+      toolsEnabled: false,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(requests.length).toBe(1);
+    expect(result.done[0].content).toBe("");
+    expect(result.errors[0].error).toContain("최대 답변 토큰");
+  });
+
+  it("maps invalid tool call argument errors to a friendly message", async () => {
+    chatHandler = (_body, _rec, res) => {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: { message: "invalid tool call arguments: expected JSON", type: "invalid_request_error" },
+        }),
+      );
+    };
+    const result = await postChat({ messages: [{ role: "user", content: "hi" }] });
+    expect(result.errors.length).toBe(1);
+    expect(result.errors[0].error).toContain("도구 호출 형식");
+  });
+
+  it("edits the attached image through edit_image and appends the Markdown result", async () => {
+    if (!fs.existsSync(path.join(ROOT, ".venv", "bin", "python"))) return;
+    const sourceName = "__test-edit.png";
+    const sourceFile = path.join(UPLOADS, sourceName);
+    fs.mkdirSync(UPLOADS, { recursive: true });
+    const before = new Set(fs.readdirSync(UPLOADS));
+    fs.writeFileSync(sourceFile, tinyPng);
+    try {
+      chatHandler = (body, _rec, res) => {
+        const hasToolResult = body.messages.some((m: any) => m.role === "tool");
+        if (!hasToolResult) {
+          sse(res, [
+            chunk(body.model, {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "edit_1",
+                  type: "function",
+                  function: { name: "edit_image", arguments: JSON.stringify({ image: "image", preset: "tough" }) },
+                },
+              ],
+            }),
+            chunk(body.model, {}, "tool_calls", { prompt_tokens: 5, completion_tokens: 3 }),
+          ]);
+        } else {
+          sse(res, [
+            chunk(body.model, { content: "편집 완료" }),
+            chunk(body.model, {}, "stop", { prompt_tokens: 5, completion_tokens: 2 }),
+          ]);
+        }
+      };
+
+      const result = await postChat({
+        model: "vision-model",
+        vision: true,
+        toolsEnabled: true,
+        messages: [
+          {
+            role: "user",
+            content: `이 사진 좀 터프하게 보정해줘\n\n![pic](/api/uploads/${sourceName})`,
+          },
+        ],
+      });
+
+      expect(result.tools.length).toBe(1);
+      expect(result.tools[0].tool.result).toContain("엔진: 필터(Pillow)");
+      expect(result.tools[0].tool.result).toMatch(/\/api\/uploads\/edit-/);
+      const done = result.done[0];
+      expect(done.content).toContain("편집 완료");
+      expect(done.content).toMatch(/!\[[^\]]*\]\(\/api\/uploads\/edit-[^)]+\)/);
+    } finally {
+      fs.rmSync(sourceFile, { force: true });
+      for (const name of fs.readdirSync(UPLOADS)) {
+        if (!before.has(name) && (name.startsWith("edit-") || name === sourceName)) {
+          fs.rmSync(path.join(UPLOADS, name), { force: true });
+        }
+      }
+    }
+  });
+});
+
+describe("sessions API", () => {
+  it("creates, lists, reads, renames and deletes a session", async () => {
+    const created = await sessionsRoute.POST(
+      new Request("http://localhost:3000/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "  테스트 대화  ", model: "m1" }),
+      }),
+    );
+    const createdJson = (await created.json()) as { session: { id: string; title: string; model: string } };
+    expect(createdJson.session.title).toBe("테스트 대화");
+    expect(createdJson.session.model).toBe("m1");
+    const id = createdJson.session.id;
+
+    const listRes = await sessionsRoute.GET();
+    const list = (await listRes.json()) as { sessions: { id: string }[] };
+    expect(list.sessions.some((s) => s.id === id)).toBe(true);
+
+    const readRes = await sessionRoute.GET(new Request("http://localhost:3000/api/sessions/" + id), {
+      params: Promise.resolve({ id }),
+    });
+    expect(readRes.status).toBe(200);
+    const readJson = (await readRes.json()) as { session: { id: string }; messages: unknown[] };
+    expect(readJson.session.id).toBe(id);
+    expect(readJson.messages).toEqual([]);
+
+    const patchRes = await sessionRoute.PATCH(
+      new Request("http://localhost:3000/api/sessions/" + id, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "새 제목", temperature: 0.5 }),
+      }),
+      { params: Promise.resolve({ id }) },
+    );
+    const patchJson = (await patchRes.json()) as { session: { title: string; temperature: number | null } };
+    expect(patchJson.session.title).toBe("새 제목");
+    expect(patchJson.session.temperature).toBe(0.5);
+
+    const delRes = await sessionRoute.DELETE(new Request("http://localhost:3000/api/sessions/" + id), {
+      params: Promise.resolve({ id }),
+    });
+    expect(delRes.status).toBe(200);
+
+    const missingRes = await sessionRoute.GET(new Request("http://localhost:3000/api/sessions/" + id), {
+      params: Promise.resolve({ id }),
+    });
+    expect(missingRes.status).toBe(404);
+  });
+});

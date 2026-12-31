@@ -24,6 +24,8 @@ export type MessageMeta = {
   tools?: ToolTrace[];
   usage?: Usage;
   trimmed?: number;
+  /** Saved chain-of-thought / reasoning text from thinking models (optional). */
+  reasoning?: string;
 };
 
 export type ChatMessage = {
@@ -64,6 +66,12 @@ export type Settings = {
   embeddingModel: string;
   /** Second model for side-by-side comparison. "" = off. */
   compareModel: string;
+  /** Image editing engine: Pillow filter (default) or a local image-edit model endpoint. */
+  imageBackend: "filter" | "local";
+  /** Base URL of an OpenAI-compatible /images/edits server (used when imageBackend = "local"). */
+  imageEndpoint: string;
+  /** Model name sent to the local image-edit server (optional). */
+  imageModel: string;
 };
 
 export type ModelInfo = {

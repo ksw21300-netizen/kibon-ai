@@ -214,3 +214,12 @@ export function EyeIcon(props: P) {
     </svg>
   );
 }
+
+export function DownloadIcon(props: P) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 3v12M7 10l5 5 5-5" />
+      <path d="M4 19h16" />
+    </svg>
+  );
+}

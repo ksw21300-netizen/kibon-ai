@@ -35,6 +35,9 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
       ragEnabled: s.ragEnabled,
       embeddingModel: s.embeddingModel,
       compareModel: s.compareModel,
+      imageBackend: s.imageBackend,
+      imageEndpoint: s.imageEndpoint,
+      imageModel: s.imageModel,
     };
   });
 
@@ -65,6 +68,9 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
       ragEnabled: draft.ragEnabled,
       embeddingModel: draft.embeddingModel.trim() || DEFAULT_SETTINGS.embeddingModel,
       compareModel: draft.compareModel,
+      imageBackend: draft.imageBackend === "local" ? "local" : "filter",
+      imageEndpoint: draft.imageEndpoint.trim() || DEFAULT_SETTINGS.imageEndpoint,
+      imageModel: draft.imageModel.trim(),
     });
     onClose();
   };
@@ -271,7 +277,10 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
               </p>
             </div>
           ) : tab === "knowledge" ? (
-            <KnowledgePanel draft={draft} onPatch={patch} />
+            <>
+              <KnowledgePanel draft={draft} onPatch={patch} />
+              <ImagePanel draft={draft} onPatch={patch} />
+            </>
           ) : (
             <ModelManager models={models} onRefresh={onRefreshModels} />
           )}
@@ -310,6 +319,64 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
 function clamp(value: number, min: number, max: number, fallback: number): number {
   if (!Number.isFinite(value)) return fallback;
   return Math.min(max, Math.max(min, value));
+}
+
+function ImagePanel({
+  draft,
+  onPatch,
+}: {
+  draft: Settings;
+  onPatch: (patch: Partial<Settings>) => void;
+}) {
+  return (
+    <div className="mt-6 rounded-xl border border-line bg-canvas p-3.5">
+      <p className="text-[13px] font-medium">이미지 편집 (사진 보정)</p>
+      <p className="mt-1 text-[11px] leading-relaxed text-muted">
+        채팅에 사진을 첨부하고 &ldquo;터프하게 보정해줘&rdquo;처럼 요청하면 AI가 <code>edit_image</code> 도구로
+        보정한 이미지를 만들어 답변에 넣어줍니다.
+      </p>
+      <div className="mt-3 space-y-3">
+        <Field label="편집 엔진">
+          <select
+            value={draft.imageBackend}
+            onChange={(e) => onPatch({ imageBackend: e.target.value as Settings["imageBackend"] })}
+            className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+          >
+            <option value="filter">필터 (Pillow · 기본, GPU 불필요)</option>
+            <option value="local">로컬 이미지 모델 (OpenAI 호환 /images/edits)</option>
+          </select>
+        </Field>
+        {draft.imageBackend === "local" ? (
+          <>
+            <Field
+              label="로컬 이미지 서버 주소"
+              hint="POST /images/edits 를 지원하는 로컬 서버 주소. 예: http://localhost:8081/v1 — 실패하면 필터로 자동 대체합니다."
+            >
+              <input
+                value={draft.imageEndpoint}
+                onChange={(e) => onPatch({ imageEndpoint: e.target.value })}
+                placeholder="http://localhost:8081/v1"
+                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+              />
+            </Field>
+            <Field label="이미지 모델 이름" hint="로컬 이미지 서버에 보낼 model 값입니다. 비워도 됩니다.">
+              <input
+                value={draft.imageModel}
+                onChange={(e) => onPatch({ imageModel: e.target.value })}
+                placeholder="image-edit"
+                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+              />
+            </Field>
+          </>
+        ) : (
+          <p className="text-[11px] leading-relaxed text-muted">
+            프리셋: tough · dramatic · vivid · warm · cool · bw · vintage · soft · clean, 세부 조정: 대비·채도·선명도·밝기·따뜻함·비네트·그레인·페이드·흑백. Pillow 설치는{" "}
+            <code>npm run setup:python</code>.
+          </p>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function Field({

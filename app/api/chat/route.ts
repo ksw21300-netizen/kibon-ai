@@ -39,6 +39,11 @@ type ChatBody = {
   ragEnabled?: boolean;
   embeddingModel?: string;
   vision?: boolean;
+  /** Models (among primary/compare) that support vision. Overrides `vision`. */
+  visionModels?: string[];
+  imageBackend?: "filter" | "local";
+  imageEndpoint?: string;
+  imageModel?: string;
   fromMessageId?: number | null;
   editMessage?: boolean;
 };
@@ -79,8 +84,17 @@ export async function POST(request: Request) {
   const toolsEnabled = body.toolsEnabled !== false;
   const ragEnabled = Boolean(body.ragEnabled);
   const embeddingModel = String(body.embeddingModel ?? "").trim();
-  const vision = Boolean(body.vision);
   const ollama = Boolean(body.ollama);
+  const visionSet = new Set<string>(
+    Array.isArray(body.visionModels)
+      ? body.visionModels.filter((x): x is string => typeof x === "string")
+      : body.vision
+        ? [model]
+        : [],
+  );
+  const imageBackend: "filter" | "local" = body.imageBackend === "local" ? "local" : "filter";
+  const imageEndpoint = String(body.imageEndpoint ?? "").trim();
+  const imageModel = String(body.imageModel ?? "").trim();
 
   // ---- session + user message ----
   const now = new Date();
@@ -165,19 +179,35 @@ export async function POST(request: Request) {
     }
   }
 
-  if (!vision && messages.some((m) => m.content.includes("](/api/uploads/"))) {
-    const visionNote =
-      "선택한 모델은 이미지를 볼 수 없어 이미지 대신 파일 이름만 전달합니다. 사진 내용을 이해하려면 시각(vision) 모델을 사용하세요.";
-    notice = notice ? `${notice} ${visionNote}` : visionNote;
+  if (toolsEnabled) {
+    const imageHint =
+      "이미지 편집 도구(edit_image)를 사용할 수 있습니다. 사용자가 첨부한 사진의 보정·편집을 요청하면 반드시 edit_image를 호출하고, " +
+      "결과로 받은 Markdown 이미지(![...](/api/uploads/...))를 최종 답변에 포함해 보여주세요. " +
+      "프리셋: tough(터프/드라마틱), dramatic, vivid, warm, cool, bw, vintage, soft, clean. " +
+      "세부 조정: brightness·contrast·saturation·sharpness(배수, 1=유지), warmth(-0.5~0.5), vignette(0~0.8), grain(0~30), fade(0~0.4), grayscale.";
+    systemPrompt = systemPrompt ? `${systemPrompt}\n\n${imageHint}` : imageHint;
   }
 
-  // ---- context trimming + attachment images ----
+  if (messages.some((m) => m.content.includes("](/api/uploads/"))) {
+    const blind = modelList.filter((m) => !visionSet.has(m));
+    if (blind.length) {
+      const visionNote = `${blind.join(", ")} 모델은 이미지를 볼 수 없어 이미지 대신 파일 이름만 전달합니다. 사진 내용을 이해하려면 이미지 인식(vision) 모델을 사용하세요.`;
+      notice = notice ? `${notice} ${visionNote}` : visionNote;
+    }
+  }
+
+  // Most recent attached image (used as a fallback target for edit_image)
+  let lastImage: string | undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const match = messages[i].content.match(/\/api\/uploads\/[^)\s]+/);
+    if (match) {
+      lastImage = match[0];
+      break;
+    }
+  }
+
+  // ---- context trimming; attachment images are built per model (vision support differs) ----
   const trimmedResult = trimHistory(messages, contextTokens);
-  const modelMessages: ChatCompletionMessageParam[] = trimmedResult.messages.map((m) => {
-    const built = buildLLMContent(m.content, vision);
-    if (typeof built === "string") return { role: m.role, content: built } as ChatCompletionMessageParam;
-    return { role: "user", content: built } as ChatCompletionMessageParam;
-  });
   const trimmed = trimmedResult.trimmed;
 
   // ---- stream ----
@@ -210,12 +240,17 @@ export async function POST(request: Request) {
           baseUrl,
           apiKey,
           systemPrompt,
-          modelMessages,
+          trimmedMessages: trimmedResult.messages,
+          visionSet,
+          lastImage,
           temperature,
           maxTokens,
           toolsEnabled,
           ollama,
           keepAlive,
+          imageBackend,
+          imageEndpoint,
+          imageModel,
           sources,
           trimmed,
         }),
@@ -252,12 +287,17 @@ type RunArgs = {
   baseUrl: string;
   apiKey: string;
   systemPrompt: string;
-  modelMessages: ChatCompletionMessageParam[];
+  trimmedMessages: IncomingMessage[];
+  visionSet: Set<string>;
+  lastImage?: string;
   temperature: number;
   maxTokens: number;
   toolsEnabled: boolean;
   ollama: boolean;
   keepAlive: string;
+  imageBackend: "filter" | "local";
+  imageEndpoint: string;
+  imageModel: string;
   sources: NonNullable<MessageMeta["sources"]>;
   trimmed: number;
 };
@@ -267,20 +307,42 @@ async function runModel(args: RunArgs): Promise<void> {
   const startedAt = Date.now();
   let content = "";
   const tools: ToolTrace[] = [];
-  let usage: Usage = {};
+  const usage: Usage = {};
   let finishReason: string | null = null;
-  let sawReasoning = false;
+  let allReasoning = "";
+  let failedError: string | null = null;
+
+  const addUsage = (prompt?: number, completion?: number) => {
+    if (prompt) usage.promptTokens = (usage.promptTokens ?? 0) + prompt;
+    if (completion) usage.completionTokens = (usage.completionTokens ?? 0) + completion;
+  };
+
+  const vision = args.visionSet.has(model);
+  const modelMessages: ChatCompletionMessageParam[] = args.trimmedMessages.map((m) => {
+    const built = buildLLMContent(m.content, vision);
+    if (typeof built === "string") return { role: m.role, content: built } as ChatCompletionMessageParam;
+    return { role: "user", content: built } as ChatCompletionMessageParam;
+  });
 
   const working: ChatCompletionMessageParam[] = [
     ...(args.systemPrompt ? [{ role: "system" as const, content: args.systemPrompt }] : []),
-    ...args.modelMessages,
+    ...modelMessages,
   ];
+
+  const seenToolCalls = new Map<string, string>();
+  let forceNoTools = false;
 
   try {
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
       finishReason = null;
-      sawReasoning = false;
-      const useTools = args.toolsEnabled && step < MAX_TOOL_STEPS - 1;
+      const lastStep = step === MAX_TOOL_STEPS - 1;
+      if (lastStep && args.toolsEnabled) {
+        working.push({
+          role: "system",
+          content: "도구 호출 한도에 도달했습니다. 더 이상 도구를 호출하지 말고 지금까지의 결과로 최종 답변을 작성하세요.",
+        });
+      }
+      const useTools = args.toolsEnabled && !lastStep && !forceNoTools;
       const requestBody: Record<string, unknown> = {
         model,
         messages: working,
@@ -303,13 +365,8 @@ async function runModel(args: RunArgs): Promise<void> {
       for await (const chunk of completion) {
         const choice = chunk.choices?.[0];
         if (choice?.finish_reason) finishReason = choice.finish_reason;
-        if (chunk.usage) {
-          usage = {
-            promptTokens: chunk.usage.prompt_tokens,
-            completionTokens: chunk.usage.completion_tokens,
-          };
-        }
-        const delta = chunk.choices?.[0]?.delta as
+        if (chunk.usage) addUsage(chunk.usage.prompt_tokens, chunk.usage.completion_tokens);
+        const delta = choice?.delta as
           | {
               content?: string | null;
               reasoning?: string | null;
@@ -326,7 +383,7 @@ async function runModel(args: RunArgs): Promise<void> {
 
         const reasoning = delta.reasoning_content ?? delta.reasoning ?? delta.thinking;
         if (reasoning) {
-          sawReasoning = true;
+          if (allReasoning.length < 20000) allReasoning += reasoning;
           send({ type: "reasoning", stream: streamIndex, delta: reasoning });
         }
 
@@ -364,62 +421,226 @@ async function runModel(args: RunArgs): Promise<void> {
         })),
       });
 
+      let duplicated = false;
       for (const call of normalized) {
-        const run = runTool(call.name, call.arguments);
+        const signature = `${call.name}:${call.arguments.replace(/\s+/g, "")}`;
+        const previous = seenToolCalls.get(signature);
+        if (previous !== undefined) {
+          duplicated = true;
+          working.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: `(같은 도구를 같은 인자로 이미 실행했습니다. 결과는 이전과 같습니다.)\n${previous.slice(0, 8000)}`,
+          });
+          continue;
+        }
+        const run = await runTool(call.name, call.arguments, {
+          root: process.cwd(),
+          uploadsDir: UPLOADS_DIR,
+          imageBackend: args.imageBackend,
+          imageEndpoint: args.imageEndpoint,
+          imageModel: args.imageModel,
+          lastImage: args.lastImage,
+        });
+        seenToolCalls.set(signature, run.result);
         const trace: ToolTrace = { name: call.name, args: run.args, result: run.result.slice(0, 4000) };
         tools.push(trace);
         send({ type: "tool", stream: streamIndex, tool: trace });
         working.push({ role: "tool", tool_call_id: call.id, content: run.result.slice(0, 8000) });
       }
-    }
-
-    const meta = buildMeta(usage, startedAt, tools, args.sources, args.trimmed);
-    const messageId = saveAssistant(args.sessionId, model, content, meta);
-    send({
-      type: "done",
-      stream: streamIndex,
-      sessionId: args.sessionId,
-      created: args.created,
-      messageId,
-      content,
-      meta,
-    });
-    if (!content.trim() && !request.signal.aborted) {
-      let message: string;
-      if (finishReason === "length" && sawReasoning) {
-        const limit = args.maxTokens > 0 ? `(${args.maxTokens})` : "";
-        message = `모델이 답변을 쓰기 전에 생각(추론) 과정에서 '최대 답변 토큰'${limit}을 모두 사용했어요. 설정 → 최대 답변 토큰을 늘리거나(예: 4096) 다른 모델을 선택한 뒤 다시 시도하세요.`;
-      } else if (finishReason === "length") {
-        const limit = args.maxTokens > 0 ? `(${args.maxTokens})` : "";
-        message = `모델이 '최대 답변 토큰'${limit} 한도에 걸려 답변을 만들지 못했습니다. 설정 → 최대 답변 토큰을 늘려 보세요.`;
-      } else {
-        message = "모델이 빈 답변을 보냈습니다. 다시 시도하거나 다른 모델을 선택해 보세요.";
+      if (duplicated) {
+        forceNoTools = true;
+        working.push({
+          role: "system",
+          content: "같은 도구를 반복하지 말고 지금까지의 결과로 최종 답변을 작성하세요.",
+        });
       }
-      send({ type: "error", stream: streamIndex, error: message });
     }
   } catch (error) {
-    const meta = buildMeta(usage, startedAt, tools, args.sources, args.trimmed);
-    if (content.trim()) {
-      const messageId = saveAssistant(args.sessionId, model, content, meta);
-      send({
-        type: "done",
-        stream: streamIndex,
-        sessionId: args.sessionId,
-        created: args.created,
-        messageId,
-        content,
-        meta,
-        partial: true,
-      });
-    }
-    if (!request.signal.aborted) {
-      send({
-        type: "error",
-        stream: streamIndex,
-        error: friendlyError(error instanceof Error ? error.message : String(error)),
-      });
+    failedError = friendlyError(error instanceof Error ? error.message : String(error));
+  }
+
+  // Empty answer (commonly a reasoning model using all max_tokens while thinking):
+  // retry once with thinking disabled through the Ollama native API.
+  if (!content.trim() && !request.signal.aborted && args.ollama) {
+    try {
+      const retry = await retryWithoutThinking(args, modelMessages, tools, send, streamIndex);
+      if (retry.content.trim()) {
+        content = retry.content;
+        finishReason = retry.doneReason ?? "stop";
+        addUsage(retry.promptTokens, retry.completionTokens);
+        if (retry.thinking && allReasoning.length < 20000) allReasoning += retry.thinking;
+        failedError = null;
+      }
+    } catch {
+      // keep original error / empty-answer handling below
     }
   }
+
+  // Guarantee edited images are visible even if the model forgets the Markdown
+  const editedUrls = new Set<string>();
+  for (const trace of tools) {
+    if (trace.name !== "edit_image") continue;
+    for (const match of trace.result.matchAll(/\/api\/uploads\/edit-[^\s)]+/g)) editedUrls.add(match[0]);
+  }
+  for (const url of editedUrls) {
+    if (!content.includes(url)) content += `\n\n![편집된 이미지](${url})`;
+  }
+
+  const meta = buildMeta(usage, startedAt, tools, args.sources, args.trimmed, allReasoning);
+  const messageId = saveAssistant(args.sessionId, model, content, meta);
+  const partial = Boolean(content.trim() && (failedError || request.signal.aborted));
+  send({
+    type: "done",
+    stream: streamIndex,
+    sessionId: args.sessionId,
+    created: args.created,
+    messageId,
+    content,
+    meta,
+    ...(partial ? { partial: true } : {}),
+  });
+
+  if (failedError && content.trim() && !request.signal.aborted) {
+    send({ type: "error", stream: streamIndex, error: failedError });
+  }
+
+  if (!content.trim() && !request.signal.aborted) {
+    let message: string;
+    if (failedError) {
+      message = failedError;
+    } else if (finishReason === "length" && allReasoning.trim()) {
+      const limit = args.maxTokens > 0 ? `(${args.maxTokens})` : "";
+      message = `모델이 답변을 쓰기 전에 생각(추론) 과정에서 '최대 답변 토큰'${limit}을 모두 사용했어요. 설정 → 최대 답변 토큰을 늘리거나(예: 4096) 다른 모델을 선택한 뒤 다시 시도하세요.`;
+    } else if (finishReason === "length") {
+      const limit = args.maxTokens > 0 ? `(${args.maxTokens})` : "";
+      message = `모델이 '최대 답변 토큰'${limit} 한도에 걸려 답변을 만들지 못했습니다. 설정 → 최대 답변 토큰을 늘려 보세요.`;
+    } else {
+      message = "모델이 빈 답변을 보냈습니다. 다시 시도하거나 다른 모델을 선택해 보세요.";
+    }
+    send({ type: "error", stream: streamIndex, error: message });
+  }
+}
+
+type NativeMessage = { role: string; content: string; images?: string[] };
+
+function toNativeMessages(messages: ChatCompletionMessageParam[], tools: ToolTrace[]): NativeMessage[] {
+  const out: NativeMessage[] = [];
+  for (const m of messages) {
+    if (typeof m.content === "string") {
+      out.push({ role: m.role, content: m.content });
+    } else if (Array.isArray(m.content)) {
+      const texts: string[] = [];
+      const images: string[] = [];
+      for (const part of m.content as { type?: string; text?: string; image_url?: { url?: string } }[]) {
+        if (part.type === "text" && part.text) texts.push(part.text);
+        else if (part.type === "image_url" && part.image_url?.url) {
+          const match = part.image_url.url.match(/^data:image\/[^;]+;base64,([\s\S]*)$/);
+          if (match) images.push(match[1]);
+        }
+      }
+      out.push({ role: m.role, content: texts.join("\n"), ...(images.length ? { images } : {}) });
+    }
+  }
+  if (tools.length) {
+    const traceText = tools.map((t) => `- ${t.name}(${t.args}) → ${t.result.slice(0, 1500)}`).join("\n");
+    out.push({ role: "system", content: `참고: 이미 실행한 도구 결과입니다.\n${traceText}` });
+  }
+  return out;
+}
+
+/** Retry an empty/thinking-only answer through Ollama's native /api/chat with think:false. */
+async function retryWithoutThinking(
+  args: RunArgs,
+  modelMessages: ChatCompletionMessageParam[],
+  tools: ToolTrace[],
+  send: (payload: Record<string, unknown>) => void,
+  streamIndex: number,
+): Promise<{
+  content: string;
+  thinking?: string;
+  doneReason?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+}> {
+  const root = args.baseUrl.replace(/\/v1\/?$/, "");
+  const nativeMessages = toNativeMessages(
+    [
+      ...(args.systemPrompt ? [{ role: "system" as const, content: args.systemPrompt }] : []),
+      ...modelMessages,
+    ],
+    tools,
+  );
+  const nativeBody: Record<string, unknown> = {
+    model: args.model,
+    messages: nativeMessages,
+    stream: true,
+    think: false,
+    options: {
+      temperature: args.temperature,
+      ...(args.maxTokens > 0 ? { num_predict: args.maxTokens } : {}),
+    },
+  };
+  if (args.keepAlive) nativeBody.keep_alive = args.keepAlive;
+
+  const res = await fetch(`${root}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(nativeBody),
+    signal: args.request.signal,
+  });
+  if (!res.ok || !res.body) throw new Error(`재시도 실패 (${res.status})`);
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+  let thinking = "";
+  let doneReason: string | undefined;
+  let promptTokens: number | undefined;
+  let completionTokens: number | undefined;
+
+  const handleLine = (line: string) => {
+    if (!line.trim()) return;
+    let obj: {
+      message?: { content?: string; thinking?: string };
+      done?: boolean;
+      done_reason?: string;
+      error?: string;
+      prompt_eval_count?: number;
+      eval_count?: number;
+    };
+    try {
+      obj = JSON.parse(line) as typeof obj;
+    } catch {
+      return;
+    }
+    if (obj.error) throw new Error(obj.error);
+    if (obj.message?.thinking) thinking += obj.message.thinking;
+    if (obj.message?.content) {
+      content += obj.message.content;
+      send({ type: "delta", stream: streamIndex, delta: obj.message.content });
+    }
+    if (obj.done) {
+      doneReason = obj.done_reason;
+      promptTokens = obj.prompt_eval_count;
+      completionTokens = obj.eval_count;
+    }
+  };
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx: number;
+    while ((idx = buffer.indexOf("\n")) !== -1) {
+      handleLine(buffer.slice(0, idx));
+      buffer = buffer.slice(idx + 1);
+    }
+  }
+  handleLine(buffer);
+
+  return { content, thinking, doneReason, promptTokens, completionTokens };
 }
 
 function buildMeta(
@@ -428,6 +649,7 @@ function buildMeta(
   tools: ToolTrace[],
   sources: NonNullable<MessageMeta["sources"]>,
   trimmed: number,
+  reasoning = "",
 ): MessageMeta {
   const ms = Date.now() - startedAt;
   const meta: MessageMeta = {};
@@ -440,6 +662,7 @@ function buildMeta(
   if (tools.length) meta.tools = tools;
   if (sources.length) meta.sources = sources;
   if (trimmed > 0) meta.trimmed = trimmed;
+  if (reasoning.trim()) meta.reasoning = reasoning.trim().slice(0, 20000);
   return meta;
 }
 
@@ -540,8 +763,14 @@ function friendlyError(message: string): string {
   if (/context length|too long/i.test(message)) {
     return "대화가 모델의 컨텍스트 길이를 넘었습니다. 설정에서 '대화 기억 한도'를 줄이거나 새 대화를 시작하세요.";
   }
+  if (/invalid tool call arguments/i.test(message)) {
+    return "모델이 도구 호출 형식을 잘못 만들었습니다(토큰 부족 가능). 최대 답변 토큰을 늘리거나 다시 시도해 보세요.";
+  }
   if (/rate limit|429/i.test(message)) {
     return "요청이 너무 많습니다. 잠시 후 다시 시도하세요.";
+  }
+  if (/timeout|timed out|ETIMEDOUT/i.test(message)) {
+    return "모델 응답이 너무 오래 걸려 시간이 초과되었습니다. 다시 시도하거나 더 작은 모델을 사용해 보세요.";
   }
   return message;
 }

@@ -63,7 +63,7 @@ export async function embedTexts(
 ): Promise<number[][]> {
   const out: number[][] = [];
   const url = `${baseUrl.replace(/\/+$/, "")}/embeddings`;
-  const batchSize = 16;
+  const batchSize = 10; // DashScope/OpenAI-compatible embedding endpoints often cap batches at 10
 
   for (let i = 0; i < inputs.length; i += batchSize) {
     const batch = inputs.slice(i, i + batchSize);

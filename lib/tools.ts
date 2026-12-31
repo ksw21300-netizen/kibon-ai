@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { editImage, IMAGE_PRESETS, type ImageEditBackend } from "./image-edit";
 
 export type ToolDef = {
   type: "function";
@@ -62,6 +63,37 @@ export const TOOL_DEFINITIONS: ToolDef[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "edit_image",
+      description:
+        "Retouch, enhance or stylize an image the user attached (photo filters via Pillow; optionally a local image-edit model). " +
+        "Use when the user asks to edit/retouch/stylize a photo. Presets: " +
+        "tough (dramatic tough look; '터프하게' -> tough), dramatic, vivid, warm, cool, bw, vintage, soft, clean. " +
+        "Fine adjustments: brightness/contrast/saturation/sharpness (multipliers, 1 = unchanged), warmth (-0.5..0.5), " +
+        "vignette (0..0.8), grain (0..30), fade (0..0.4), grayscale. " +
+        "Always include the returned Markdown image (![...](/api/uploads/...)) in the final answer.",
+      parameters: {
+        type: "object",
+        properties: {
+          image: { type: "string", description: "Attached image file name or /api/uploads/... URL" },
+          preset: { type: "string", enum: [...IMAGE_PRESETS], description: "Preset look. '터프하게' => tough" },
+          prompt: { type: "string", description: "Optional instruction for a local image-edit model" },
+          brightness: { type: "number", description: "0.4..1.6 (1 = unchanged)" },
+          contrast: { type: "number", description: "0.4..2.0 (1 = unchanged)" },
+          saturation: { type: "number", description: "0..2.0 (1 = unchanged, 0 = grayscale)" },
+          sharpness: { type: "number", description: "0.3..3.0 (1 = unchanged)" },
+          warmth: { type: "number", description: "-0.5..0.5 (0 = neutral, + warm, - cool)" },
+          vignette: { type: "number", description: "0..0.8" },
+          grain: { type: "number", description: "0..30" },
+          fade: { type: "number", description: "0..0.4" },
+          grayscale: { type: "boolean", description: "Convert to black & white" },
+        },
+        required: ["image"],
+      },
+    },
+  },
 ];
 
 export function calculate(expression: string): string {
@@ -111,8 +143,30 @@ export function listWorkspaceDirectory(relDir = ".", root = process.cwd()): stri
 
 export type ToolRunResult = { args: string; result: string };
 
+export type ToolContext = {
+  root?: string;
+  uploadsDir?: string;
+  imageBackend?: ImageEditBackend;
+  imageEndpoint?: string;
+  imageModel?: string;
+  /** Most recent attached image URL; fallback target for edit_image. */
+  lastImage?: string;
+};
+
+function num(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) return Number(value);
+  return undefined;
+}
+
 /** Execute a tool call from the model. `rawArgs` may be a JSON string or object. */
-export function runTool(name: string, rawArgs: unknown, root = process.cwd()): ToolRunResult {
+export async function runTool(
+  name: string,
+  rawArgs: unknown,
+  context?: string | ToolContext,
+): Promise<ToolRunResult> {
+  const ctx: ToolContext = typeof context === "string" ? { root: context } : (context ?? {});
+  const root = ctx.root ?? process.cwd();
   let args: Record<string, unknown> = {};
   let argsText = "";
   if (typeof rawArgs === "string") {
@@ -141,6 +195,38 @@ export function runTool(name: string, rawArgs: unknown, root = process.cwd()): T
         return { args: argsText, result: readWorkspaceFile(String(args.path ?? ""), root) };
       case "list_directory":
         return { args: argsText, result: listWorkspaceDirectory(String(args.path ?? "."), root) };
+      case "edit_image": {
+        const edited = await editImage(String(args.image ?? ""), {
+          preset: typeof args.preset === "string" ? args.preset : undefined,
+          prompt: typeof args.prompt === "string" ? args.prompt : undefined,
+          brightness: num(args.brightness),
+          contrast: num(args.contrast),
+          saturation: num(args.saturation),
+          sharpness: num(args.sharpness),
+          warmth: num(args.warmth),
+          vignette: num(args.vignette),
+          grain: num(args.grain),
+          fade: num(args.fade),
+          grayscale: args.grayscale === true,
+          backend: ctx.imageBackend ?? "filter",
+          endpoint: ctx.imageEndpoint,
+          model: ctx.imageModel,
+          uploadsDir: ctx.uploadsDir ?? path.join(root, "data", "uploads"),
+          root,
+          fallbackImage: ctx.lastImage,
+        });
+        const engineLabel = edited.engine === "local" ? "로컬 이미지 모델" : "필터(Pillow)";
+        const lines = [
+          `이미지 편집 완료 (엔진: ${engineLabel}${edited.preset && edited.preset !== "none" ? `, 프리셋: ${edited.preset}` : ""})`,
+          edited.note ? `참고: ${edited.note}` : "",
+          edited.applied ? `적용값(JSON): ${JSON.stringify(edited.applied)}` : "",
+          edited.width && edited.height ? `크기: ${edited.width}x${edited.height}` : "",
+          `결과 URL: ${edited.url}`,
+          `Markdown: ![편집된 이미지](${edited.url})`,
+          "최종 답변에 위 Markdown 이미지를 그대로 포함해 사용자에게 보여주세요.",
+        ].filter(Boolean);
+        return { args: argsText, result: lines.join("\n") };
+      }
       default:
         return { args: argsText, result: `알 수 없는 도구: ${name}` };
     }

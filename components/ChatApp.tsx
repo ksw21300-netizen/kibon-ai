@@ -8,7 +8,8 @@ import MessageList, { type StreamView, type UiMessage } from "./MessageList";
 import ModelSelect from "./ModelSelect";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
-import { ColumnsIcon, MenuIcon, SparkIcon } from "./icons";
+import { ColumnsIcon, DownloadIcon, MenuIcon, SparkIcon } from "./icons";
+import { sessionToMarkdown } from "@/lib/export";
 
 const subscribeNoop = () => () => {};
 
@@ -60,6 +61,9 @@ export default function ChatApp() {
   const ragEnabled = useSettings((s) => s.ragEnabled);
   const embeddingModel = useSettings((s) => s.embeddingModel);
   const compareModel = useSettings((s) => s.compareModel);
+  const imageBackend = useSettings((s) => s.imageBackend);
+  const imageEndpoint = useSettings((s) => s.imageEndpoint);
+  const imageModel = useSettings((s) => s.imageModel);
   const updateSettings = useSettings((s) => s.update);
 
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false);
@@ -282,7 +286,12 @@ export default function ChatApp() {
 
     const info = models.find((m) => m.id === primaryModel);
     const caps = info?.capabilities;
-    const supportsVision = modelSource === "ollama" && caps && caps.length > 0 ? caps.includes("vision") : true;
+    const supportsVisionFor = (id: string) => {
+      const modelCaps = models.find((m) => m.id === id)?.capabilities;
+      return modelSource === "ollama" && modelCaps && modelCaps.length > 0 ? modelCaps.includes("vision") : true;
+    };
+    const supportsVision = supportsVisionFor(primaryModel);
+    const visionModels = modelsToRun.filter((m) => supportsVisionFor(m));
     const supportsTools = toolsEnabled
       ? modelSource === "ollama" && caps && caps.length > 0
         ? caps.includes("tools")
@@ -311,6 +320,10 @@ export default function ChatApp() {
           ragEnabled,
           embeddingModel,
           vision: supportsVision,
+          visionModels,
+          imageBackend,
+          imageEndpoint,
+          imageModel,
           fromMessageId: opts.fromMessageId ?? null,
           editMessage: opts.editMessage ?? false,
         }),
@@ -546,6 +559,24 @@ export default function ChatApp() {
     updateSettings({ compareModel: other.id });
   }
 
+  const activeSession = sessions.find((s) => s.id === activeId);
+
+  const exportChat = useCallback(() => {
+    if (!messages.length) return;
+    const title = activeSession?.title?.trim() || "Kibon Chat";
+    const md = sessionToMarkdown(title, messages);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const safe = title.replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60) || "kibon-chat";
+    a.href = url;
+    a.download = `${safe}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, [activeSession?.title, messages]);
+
   if (!mounted) {
     return (
       <div className="flex h-dvh items-center justify-center bg-canvas text-muted">
@@ -554,7 +585,6 @@ export default function ChatApp() {
     );
   }
 
-  const activeSession = sessions.find((s) => s.id === activeId);
   const compareModels = chatModels.filter((m) => m.id !== model || m.id === compareModel);
 
   return (
@@ -591,6 +621,16 @@ export default function ChatApp() {
             <h1 className="truncate text-sm font-medium">{activeSession?.title ?? "새 대화"}</h1>
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={exportChat}
+              disabled={!messages.length}
+              title="대화 내보내기 (Markdown)"
+              aria-label="대화 내보내기"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:border-accent/50 hover:text-ink disabled:opacity-40"
+            >
+              <DownloadIcon className="h-4 w-4" />
+            </button>
             <ModelSelect
               models={compareModels}
               value={model}

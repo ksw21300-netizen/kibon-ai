@@ -5,14 +5,16 @@ ChatGPT처럼 쓰지만 대화는 내 컴퓨터의 SQLite(`data/chat.db`)에만 
 
 ## 기능
 
-- **스트리밍 대화** · 사고 과정 표시 · 중지 · **다시 생성** · **메시지 수정**
+- **스트리밍 대화** · 사고 과정 표시·저장 · 중지 · **다시 생성** · **메시지 수정** · **Markdown 내보내기**
+- **빈 답변 자동 해결**: 추론 모델이 생각만 하다 토큰을 다 쓰면 Ollama `think:false`로 한 번 더 시도
 - **마크다운 + 코드 하이라이트 + 코드 복사 + 수식(KaTeX)**
 - **첨부파일**: txt/md/csv/코드, PDF, Word(docx), 이미지(비전) — `qwen3-vl:8b` 설치됨(이미지 인식·도구·추론)
-- **도구 사용**: 시간, 계산기, 프로젝트 파일 읽기/목록 (최대 5단계 에이전트 루프)
-- **지식창고(RAG)**: `knowledge/` 폴더 색인 → 관련 내용 인용, 출처 표시
+- **사진 보정(이미지 편집)**: `edit_image` 도구 — Pillow 필터 프리셋(터프·드라마틱·흑백 등) 기본, 옵션으로 로컬 이미지 모델(`/images/edits`) + 실패 시 필터 자동 대체
+- **도구 사용**: 시간, 계산기, 프로젝트 파일 읽기/목록, 사진 보정 (최대 5단계 · 중복 호출 방지 · 마지막 단계 도구 끄기)
+- **지식창고(RAG)**: `knowledge/` 폴더 색인 → 관련 내용 인용, 출처 표시 (OpenAI 호환 임베딩: Ollama·Qwen/DashScope 등)
 - **대화 검색(⌘K)** · 제목 자동 생성 · 이름 변경
 - **프롬프트 라이브러리** (빠른 작업 + 내 저장 프롬프트)
-- **비교 모드** (두 모델에 같은 질문을 동시에)
+- **비교 모드** (두 모델에 같은 질문을 동시에 · 이미지 인식은 모델별로 적용)
 - **모델 관리** (Ollama 모델 받기 진행률 · 삭제) · 컨텍스트/토큰/keep_alive 설정
 - **토큰·속도(tok/s) 표시**, 테마(시스템/밝게/어둡게), 모바일 레이아웃
 - 프리셋: Ollama, MLX, DeepSeek, Qwen
@@ -35,8 +37,9 @@ npm run dev     # http://localhost:3000 (Ollama 실행 필요)
 ```
 
 ```bash
+npm run setup:python             # 사진 보정(Pillow) 최초 1회
 npm run build && npm run start   # 프로덕션 실행
-npm test                         # vitest 단위 테스트
+npm test                         # vitest 단위·API 테스트 (임시 DB + 가짜 서버)
 npm run e2e                      # 빌드 + Playwright UI 테스트 (포트 3100)
 npm run typecheck && npm run lint
 ```

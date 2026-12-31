@@ -40,8 +40,8 @@ describe("workspace tools", () => {
     expect(() => readWorkspaceFile("../../etc/passwd", root)).toThrow();
   });
 
-  it("reports missing files as tool errors", () => {
-    const result = runTool("read_file", { path: "nope.txt" }, root);
+  it("reports missing files as tool errors", async () => {
+    const result = await runTool("read_file", { path: "nope.txt" }, root);
     expect(result.result).toMatch(/^오류:/);
   });
 
@@ -51,13 +51,13 @@ describe("workspace tools", () => {
     expect(listing).toContain("sub/");
   });
 
-  it("runs the current time tool", () => {
-    const result = runTool("get_current_time", "{}", root);
+  it("runs the current time tool", async () => {
+    const result = await runTool("get_current_time", "{}", root);
     expect(result.result).toContain("20");
   });
 
-  it("handles calculate through runTool", () => {
-    const result = runTool("calculate", JSON.stringify({ expression: "6*7" }), root);
+  it("handles calculate through runTool", async () => {
+    const result = await runTool("calculate", JSON.stringify({ expression: "6*7" }), root);
     expect(result.result).toBe("42");
   });
 });

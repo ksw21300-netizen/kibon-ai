@@ -329,6 +329,14 @@ function AssistantBubble({
     <div className="fade-up flex gap-3">
       <Avatar />
       <div className="min-w-0 flex-1 pt-0.5">
+        {message.meta?.reasoning ? (
+          <details className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted">
+            <summary className="cursor-pointer font-medium select-none">사고 과정</summary>
+            <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap leading-relaxed">
+              {message.meta.reasoning}
+            </div>
+          </details>
+        ) : null}
         <Markdown content={message.content} />
         <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
           {message.model ? <span className="mr-1 font-medium">{message.model}</span> : null}
