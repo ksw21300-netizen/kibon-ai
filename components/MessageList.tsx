@@ -41,6 +41,7 @@ type Props = {
   messages: UiMessage[];
   streams: StreamView[];
   error: string | null;
+  notice?: string | null;
   scrollSignal: number;
   streaming: boolean;
   onSuggestion: (text: string) => void;
@@ -52,6 +53,7 @@ export default function MessageList({
   messages,
   streams,
   error,
+  notice = null,
   scrollSignal,
   streaming,
   onSuggestion,
@@ -68,7 +70,7 @@ export default function MessageList({
   // Auto-scroll while the user is at the bottom
   useEffect(() => {
     if (atBottomRef.current) bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, streams, error]);
+  }, [messages, streams, error, notice]);
 
   // Force scroll on send / session switch
   useEffect(() => {
@@ -108,7 +110,8 @@ export default function MessageList({
     onEdit(id, text);
   };
 
-  const empty = messages.length === 0 && streams.length === 0 && !error;
+  const empty = messages.length === 0 && streams.length === 0 && !error && !notice;
+  const danglingUser = !streaming && messages.length > 0 && messages[messages.length - 1].role === "user";
   const lastAssistantIndex = findLastAssistantIndex(messages);
   const canRegenerate = !streaming && lastAssistantIndex > 0;
 
@@ -149,6 +152,27 @@ export default function MessageList({
               {streams.map((s) => (
                 <StreamingBubble key={s.index} stream={s} />
               ))}
+
+              {danglingUser ? (
+                <div className="fade-up flex gap-3">
+                  <Avatar />
+                  <div className="flex flex-1 items-center pt-0.5">
+                    <button
+                      type="button"
+                      onClick={onRegenerate}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:border-accent/50 hover:text-ink"
+                    >
+                      <RotateIcon className="h-3.5 w-3.5" /> 답변 생성
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {notice ? (
+                <div className="fade-up rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+                  {notice}
+                </div>
+              ) : null}
 
               {error ? (
                 <div className="fade-up rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">

@@ -12,6 +12,22 @@ import { ColumnsIcon, MenuIcon, SparkIcon } from "./icons";
 
 const subscribeNoop = () => () => {};
 
+function toUiMessages(list: ChatMessage[]): UiMessage[] {
+  return list.flatMap((m) =>
+    m.role === "system"
+      ? []
+      : [
+          {
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            model: m.model,
+            meta: m.meta,
+          } as UiMessage,
+        ],
+  );
+}
+
 type NoticeEvent = { type: "notice"; message: string };
 type DeltaEvent = { type: "delta"; stream: number; delta: string };
 type ReasoningEvent = { type: "reasoning"; stream: number; delta: string };
@@ -60,6 +76,7 @@ export default function ChatApp() {
 
   const [streams, setStreams] = useState<StreamView[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -70,6 +87,8 @@ export default function ChatApp() {
   const abortRef = useRef<AbortController | null>(null);
   // Incremented whenever the user switches view; in-flight streams ignore stale events.
   const viewRef = useRef(0);
+  // Incremented for every chat run; stale post-stream syncs are ignored.
+  const runSeqRef = useRef(0);
 
   const connectionKey = `${baseUrl}\u0000${apiKey}\u0000${modelRefresh}`;
   const modelsCurrent = modelsState.key === connectionKey;
@@ -174,6 +193,7 @@ export default function ChatApp() {
     setMessages([]);
     setStreams([]);
     setError(null);
+    setNotice(null);
     setSidebarOpen(false);
     setScrollSignal((n) => n + 1);
   }
@@ -183,27 +203,14 @@ export default function ChatApp() {
     stop();
     setSidebarOpen(false);
     setError(null);
+    setNotice(null);
     setStreams([]);
     try {
       const res = await fetch(`/api/sessions/${id}`, { cache: "no-store" });
       if (!res.ok) throw new Error("대화를 불러오지 못했습니다.");
       const data = (await res.json()) as { session: SessionInfo; messages: ChatMessage[] };
       setActiveId(id);
-      setMessages(
-        data.messages.flatMap((m) =>
-          m.role === "system"
-            ? []
-            : [
-                {
-                  id: m.id,
-                  role: m.role,
-                  content: m.content,
-                  model: m.model,
-                  meta: m.meta,
-                } as UiMessage,
-              ],
-        ),
-      );
+      setMessages(toUiMessages(data.messages));
       // Restore the conversation's own settings (model / system prompt / temperature)
       const patch: Partial<Settings> = {};
       if (data.session.model) patch.model = data.session.model;
@@ -227,6 +234,7 @@ export default function ChatApp() {
         setMessages([]);
         setStreams([]);
         setError(null);
+        setNotice(null);
       }
     } catch {
       // ignore
@@ -259,6 +267,7 @@ export default function ChatApp() {
 
   async function runChat(opts: RunOptions) {
     const view = viewRef.current;
+    const runId = ++runSeqRef.current;
     const primaryModel = model;
     const modelsToRun = [primaryModel, ...(opts.compare && opts.compare !== primaryModel ? [opts.compare] : [])];
 
@@ -337,7 +346,7 @@ export default function ChatApp() {
           }
 
           if (event.type === "notice") {
-            if (viewRef.current === view) setError(event.message);
+            if (viewRef.current === view) setNotice(event.message);
             continue;
           }
           if (viewRef.current !== view) continue;
@@ -407,6 +416,25 @@ export default function ChatApp() {
           }
         }
         setStreams([]);
+        if (sessionId) {
+          const sid = sessionId;
+          const wasAborted = controller.signal.aborted;
+          void (async () => {
+            // After an abort give the server a moment to persist the partial answer
+            if (wasAborted) await new Promise((r) => setTimeout(r, 250));
+            if (viewRef.current !== view || runSeqRef.current !== runId) return;
+            try {
+              const res = await fetch(`/api/sessions/${sid}`, { cache: "no-store" });
+              if (!res.ok) return;
+              const data = (await res.json()) as { messages: ChatMessage[] };
+              if (viewRef.current !== view || runSeqRef.current !== runId) return;
+              // Replace optimistic ids with the real DB messages (fixes retries/edit after failed or partial answers)
+              if (data.messages?.length) setMessages(toUiMessages(data.messages));
+            } catch {
+              // keep optimistic messages
+            }
+          })();
+        }
       }
       void loadSessions();
       if (created && sessionId && viewRef.current === view && !controller.signal.aborted) {
@@ -423,6 +451,7 @@ export default function ChatApp() {
       return;
     }
     setError(null);
+    setNotice(null);
     const history = [
       ...messages.map((m) => ({ role: m.role, content: m.content })),
       { role: "user" as const, content },
@@ -432,33 +461,49 @@ export default function ChatApp() {
     void runChat({ history, sessionId: activeId, compare: compareModel || null });
   }
 
-  function regenerate() {
+  async function regenerate() {
     if (abortRef.current) return;
     if (!model) {
       setError("모델이 선택되지 않았습니다.");
       return;
     }
-    let ai = -1;
+    // Regenerate from the latest user message: works both for a normal answer
+    // and for a dangling user message whose answer was empty or interrupted.
+    let ui = -1;
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].role === "assistant") {
-        ai = i;
+      if (messages[i].role === "user") {
+        ui = i;
         break;
       }
     }
-    if (ai < 1) return;
-    let ui = ai - 1;
-    while (ui >= 0 && messages[ui].role !== "user") ui--;
     if (ui < 0) return;
 
     const userMsg = messages[ui];
     const kept = messages.slice(0, ui + 1);
     const history = kept.map((m) => ({ role: m.role, content: m.content }));
+    let fromMessageId: number | null = userMsg.id > 0 ? userMsg.id : null;
+    if (fromMessageId === null && activeId) {
+      // Optimistic (not yet synced) message: look up the real DB id so the server
+      // reuses the existing user message instead of inserting a duplicate.
+      try {
+        const res = await fetch(`/api/sessions/${activeId}`, { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as { messages: ChatMessage[] };
+          const serverUser = [...(data.messages ?? [])].reverse().find((m) => m.role === "user");
+          if (serverUser) fromMessageId = serverUser.id;
+        }
+      } catch {
+        // fall back to inserting a new user message
+      }
+    }
     setError(null);
+    setNotice(null);
     setMessages(kept);
+    setScrollSignal((n) => n + 1);
     void runChat({
       history,
       sessionId: activeId,
-      fromMessageId: userMsg.id > 0 ? userMsg.id : null,
+      fromMessageId,
       editMessage: false,
       compare: compareModel || null,
     });
@@ -476,6 +521,7 @@ export default function ChatApp() {
     const kept = [...messages.slice(0, idx), edited];
     const history = kept.map((m) => ({ role: m.role, content: m.content }));
     setError(null);
+    setNotice(null);
     setMessages(kept);
     setScrollSignal((n) => n + 1);
     void runChat({
@@ -594,6 +640,7 @@ export default function ChatApp() {
           messages={messages}
           streams={streams}
           error={error}
+          notice={notice}
           scrollSignal={scrollSignal}
           streaming={streaming}
           onSuggestion={(text) => send(text)}

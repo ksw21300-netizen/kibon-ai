@@ -165,6 +165,12 @@ export async function POST(request: Request) {
     }
   }
 
+  if (!vision && messages.some((m) => m.content.includes("](/api/uploads/"))) {
+    const visionNote =
+      "선택한 모델은 이미지를 볼 수 없어 이미지 대신 파일 이름만 전달합니다. 사진 내용을 이해하려면 시각(vision) 모델을 사용하세요.";
+    notice = notice ? `${notice} ${visionNote}` : visionNote;
+  }
+
   // ---- context trimming + attachment images ----
   const trimmedResult = trimHistory(messages, contextTokens);
   const modelMessages: ChatCompletionMessageParam[] = trimmedResult.messages.map((m) => {
@@ -262,6 +268,8 @@ async function runModel(args: RunArgs): Promise<void> {
   let content = "";
   const tools: ToolTrace[] = [];
   let usage: Usage = {};
+  let finishReason: string | null = null;
+  let sawReasoning = false;
 
   const working: ChatCompletionMessageParam[] = [
     ...(args.systemPrompt ? [{ role: "system" as const, content: args.systemPrompt }] : []),
@@ -270,6 +278,8 @@ async function runModel(args: RunArgs): Promise<void> {
 
   try {
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
+      finishReason = null;
+      sawReasoning = false;
       const useTools = args.toolsEnabled && step < MAX_TOOL_STEPS - 1;
       const requestBody: Record<string, unknown> = {
         model,
@@ -291,6 +301,8 @@ async function runModel(args: RunArgs): Promise<void> {
       const pendingCalls: { id: string; name: string; arguments: string }[] = [];
 
       for await (const chunk of completion) {
+        const choice = chunk.choices?.[0];
+        if (choice?.finish_reason) finishReason = choice.finish_reason;
         if (chunk.usage) {
           usage = {
             promptTokens: chunk.usage.prompt_tokens,
@@ -313,7 +325,10 @@ async function runModel(args: RunArgs): Promise<void> {
         if (!delta) continue;
 
         const reasoning = delta.reasoning_content ?? delta.reasoning ?? delta.thinking;
-        if (reasoning) send({ type: "reasoning", stream: streamIndex, delta: reasoning });
+        if (reasoning) {
+          sawReasoning = true;
+          send({ type: "reasoning", stream: streamIndex, delta: reasoning });
+        }
 
         if (delta.content) {
           stepContent += delta.content;
@@ -369,6 +384,19 @@ async function runModel(args: RunArgs): Promise<void> {
       content,
       meta,
     });
+    if (!content.trim() && !request.signal.aborted) {
+      let message: string;
+      if (finishReason === "length" && sawReasoning) {
+        const limit = args.maxTokens > 0 ? `(${args.maxTokens})` : "";
+        message = `모델이 답변을 쓰기 전에 생각(추론) 과정에서 '최대 답변 토큰'${limit}을 모두 사용했어요. 설정 → 최대 답변 토큰을 늘리거나(예: 4096) 다른 모델을 선택한 뒤 다시 시도하세요.`;
+      } else if (finishReason === "length") {
+        const limit = args.maxTokens > 0 ? `(${args.maxTokens})` : "";
+        message = `모델이 '최대 답변 토큰'${limit} 한도에 걸려 답변을 만들지 못했습니다. 설정 → 최대 답변 토큰을 늘려 보세요.`;
+      } else {
+        message = "모델이 빈 답변을 보냈습니다. 다시 시도하거나 다른 모델을 선택해 보세요.";
+      }
+      send({ type: "error", stream: streamIndex, error: message });
+    }
   } catch (error) {
     const meta = buildMeta(usage, startedAt, tools, args.sources, args.trimmed);
     if (content.trim()) {
@@ -489,7 +517,13 @@ function buildLLMContent(content: string, vision: boolean): string | ContentPart
 // ---------- misc ----------
 
 function makeTitle(text: string): string {
-  const title = text.replace(/\s+/g, " ").trim().slice(0, 40);
+  const title = text
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[#>*_`~]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40);
   return title || "새 대화";
 }
 
