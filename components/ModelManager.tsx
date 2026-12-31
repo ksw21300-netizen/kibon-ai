@@ -1,13 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSettings } from "@/lib/store";
-import type { ModelInfo } from "@/lib/types";
+import { modelDisplayName, type ModelInfo } from "@/lib/types";
 import { RefreshIcon, TrashIcon } from "./icons";
 
 type Props = {
   models: ModelInfo[];
   onRefresh: () => void;
+};
+
+type ClaudeStatusInfo = {
+  installed: boolean;
+  loggedIn: boolean;
+  plan: string | null;
+  authMethod: string | null;
 };
 
 const CAP_LABELS: Record<string, string> = {
@@ -23,6 +30,11 @@ function formatBytes(bytes?: number): string {
   return gb >= 1 ? `${gb.toFixed(1)}GB` : `${Math.round(bytes / 1_000_000)}MB`;
 }
 
+function formatContext(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(tokens % 1_000_000 === 0 ? 0 : 1)}M`;
+  return `${Math.round(tokens / 1000)}k`;
+}
+
 export default function ModelManager({ models, onRefresh }: Props) {
   const baseUrl = useSettings((s) => s.baseUrl);
   const [modelInput, setModelInput] = useState("");
@@ -30,6 +42,30 @@ export default function ModelManager({ models, onRefresh }: Props) {
   const [progress, setProgress] = useState<{ status: string; percent?: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [claudeStatus, setClaudeStatus] = useState<ClaudeStatusInfo | null>(null);
+  const [claudeFailed, setClaudeFailed] = useState(false);
+
+  const loadClaudeStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/claude/status", { cache: "no-store" });
+      if (!res.ok) throw new Error("status failed");
+      const data = (await res.json()) as ClaudeStatusInfo;
+      setClaudeStatus(data);
+      setClaudeFailed(false);
+    } catch {
+      setClaudeFailed(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadClaudeStatus();
+  }, [loadClaudeStatus]);
+
+  const refreshAll = () => {
+    onRefresh();
+    void loadClaudeStatus();
+  };
 
   const pull = async () => {
     const name = modelInput.trim();
@@ -79,7 +115,7 @@ export default function ModelManager({ models, onRefresh }: Props) {
       if (finished) {
         setProgress({ status: "완료", percent: 100 });
         setModelInput("");
-        onRefresh();
+        refreshAll();
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "모델 받기에 실패했습니다.");
@@ -107,13 +143,53 @@ export default function ModelManager({ models, onRefresh }: Props) {
     }
   };
 
+  const claudeBadge = claudeFailed
+    ? { label: "확인 불가", cls: "border-line bg-surface-2 text-muted" }
+    : !claudeStatus
+      ? { label: "확인 중…", cls: "border-line bg-surface-2 text-muted" }
+      : claudeStatus.loggedIn
+        ? { label: "연결됨", cls: "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" }
+        : claudeStatus.installed
+          ? { label: "로그인 필요", cls: "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300" }
+          : { label: "CLI 없음", cls: "border-line bg-surface-2 text-muted" };
+
   return (
     <div className="space-y-5">
+      <div className="rounded-2xl border border-line/80 bg-canvas/60 p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium">Claude 구독 (Claude Code)</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+              이 컴퓨터에 로그인된 Claude 구독을 그대로 사용합니다. 모델 선택에서 Claude Sonnet · Opus · Haiku를
+              고르면 구독 계정으로 답변합니다.
+            </p>
+          </div>
+          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${claudeBadge.cls}`}>
+            {claudeBadge.label}
+          </span>
+        </div>
+        {claudeStatus?.loggedIn ? (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+            {claudeStatus.plan ? `${claudeStatus.plan.toUpperCase()} 구독` : "Claude 구독"} 연결됨 · 이미지 인식과 앱 도구를
+            그대로 사용할 수 있습니다.
+          </p>
+        ) : claudeStatus?.installed && !claudeFailed ? (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+            터미널에서 <code>claude auth login</code>을 실행해 구독 계정으로 로그인한 뒤 새로고침하세요.
+          </p>
+        ) : claudeStatus && !claudeStatus.installed && !claudeFailed ? (
+          <p className="mt-2.5 text-[11px] leading-relaxed text-muted">
+            Claude Code CLI가 필요합니다. Claude Code를 설치한 뒤{" "}
+            <code>claude auth login</code>으로 로그인하세요.
+          </p>
+        ) : null}
+      </div>
+
       <div className="flex items-center justify-between">
         <p className="text-[13px] font-medium">설치된 모델 ({models.length})</p>
         <button
           type="button"
-          onClick={onRefresh}
+          onClick={refreshAll}
           className="flex items-center gap-1.5 rounded-xl border border-line/80 bg-surface px-2.5 py-1.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-ink"
         >
           <RefreshIcon className="h-3.5 w-3.5" /> 새로고침
@@ -126,37 +202,56 @@ export default function ModelManager({ models, onRefresh }: Props) {
         </p>
       ) : (
         <ul className="space-y-1.5">
-          {models.map((m) => (
-            <li key={m.id} className="flex items-center gap-2 rounded-2xl border border-line/80 bg-canvas/60 px-3 py-2">
-              <span
-                title={m.running ? "메모리에 로드됨" : "메모리에 없음"}
-                className={`h-2 w-2 shrink-0 rounded-full ${m.running ? "bg-emerald-500" : "bg-line"}`}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-mono text-xs font-medium">{m.id}</p>
-                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-                  {m.size ? <span>{formatBytes(m.size)}</span> : null}
-                  {m.context ? <span>컨텍스트 {(m.context / 1000).toFixed(0)}k</span> : null}
-                  {m.running ? <span className="text-emerald-600 dark:text-emerald-400">로드됨</span> : null}
-                  {(m.capabilities ?? []).map((c) => (
-                    <span key={c} className="rounded bg-surface-2 px-1.5 py-0.5">
-                      {CAP_LABELS[c] ?? c}
-                    </span>
-                  ))}
-                </p>
-              </div>
-              <button
-                type="button"
-                title="모델 삭제"
-                aria-label={`${m.id} 삭제`}
-                disabled={deleting === m.id}
-                onClick={() => void remove(m.id)}
-                className="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2 hover:text-danger disabled:opacity-40"
-              >
-                <TrashIcon className="h-3.5 w-3.5" />
-              </button>
-            </li>
-          ))}
+          {models.map((m) => {
+            const isClaude = m.provider === "claude";
+            return (
+              <li key={m.id} className="flex items-center gap-2 rounded-2xl border border-line/80 bg-canvas/60 px-3 py-2">
+                <span
+                  title={isClaude ? "Claude 구독 모델" : m.running ? "메모리에 로드됨" : "메모리에 없음"}
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    isClaude ? "bg-accent" : m.running ? "bg-emerald-500" : "bg-line"
+                  }`}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <p className="truncate text-xs font-medium">{modelDisplayName(m.id)}</p>
+                    {isClaude ? (
+                      <span className="shrink-0 rounded-md bg-accent/10 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+                        구독
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                    {isClaude ? (
+                      <span className="font-mono text-[10px]">
+                        {m.id} · Claude Code
+                      </span>
+                    ) : null}
+                    {m.size ? <span>{formatBytes(m.size)}</span> : null}
+                    {m.context ? <span>컨텍스트 {formatContext(m.context)}</span> : null}
+                    {m.running ? <span className="text-emerald-600 dark:text-emerald-400">로드됨</span> : null}
+                    {(m.capabilities ?? []).map((c) => (
+                      <span key={c} className="rounded bg-surface-2 px-1.5 py-0.5">
+                        {CAP_LABELS[c] ?? c}
+                      </span>
+                    ))}
+                  </p>
+                </div>
+                {!isClaude ? (
+                  <button
+                    type="button"
+                    title="모델 삭제"
+                    aria-label={`${m.id} 삭제`}
+                    disabled={deleting === m.id}
+                    onClick={() => void remove(m.id)}
+                    className="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2 hover:text-danger disabled:opacity-40"
+                  >
+                    <TrashIcon className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
 

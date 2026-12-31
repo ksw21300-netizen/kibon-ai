@@ -285,21 +285,24 @@ export default function ChatApp() {
     let sessionId = opts.sessionId;
     let created = false;
 
-    const info = models.find((m) => m.id === primaryModel);
-    const caps = info?.capabilities;
     const supportsVisionFor = (id: string) => {
-      const modelCaps = models.find((m) => m.id === id)?.capabilities;
-      return modelSource === "ollama" && modelCaps && modelCaps.length > 0 ? modelCaps.includes("vision") : true;
+      const info = models.find((m) => m.id === id);
+      if (info?.provider === "claude") return true;
+      if (info?.capabilities && info.capabilities.length > 0) return info.capabilities.includes("vision");
+      return true;
+    };
+    const supportsToolsFor = (id: string) => {
+      const info = models.find((m) => m.id === id);
+      if (info?.provider === "claude") return true;
+      if (info?.capabilities && info.capabilities.length > 0) return info.capabilities.includes("tools");
+      return true;
     };
     const supportsVision = supportsVisionFor(primaryModel);
     const visionModels = modelsToRun.filter((m) => supportsVisionFor(m));
+    const toolsModels = toolsEnabled ? modelsToRun.filter((m) => supportsToolsFor(m)) : [];
     const visionHelperModel =
-      models.find((m) => !m.embedding && m.capabilities?.includes("vision"))?.id ?? DEFAULT_VISION_HELPER_MODEL;
-    const supportsTools = toolsEnabled
-      ? modelSource === "ollama" && caps && caps.length > 0
-        ? caps.includes("tools")
-        : true
-      : false;
+      models.find((m) => m.provider !== "claude" && !m.embedding && m.capabilities?.includes("vision"))?.id ??
+      DEFAULT_VISION_HELPER_MODEL;
 
     try {
       const res = await fetch("/api/chat", {
@@ -319,7 +322,8 @@ export default function ChatApp() {
           maxTokens,
           responseStyle,
           keepAlive,
-          toolsEnabled: supportsTools,
+          toolsEnabled,
+          toolsModels,
           ragEnabled,
           embeddingModel,
           vision: supportsVision,

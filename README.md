@@ -16,6 +16,7 @@ ChatGPT처럼 쓰지만 대화는 내 컴퓨터의 SQLite(`data/chat.db`)에만 
 - **대화 검색(⌘K)** · 제목 자동 생성 · 이름 변경
 - **프롬프트 라이브러리** (빠른 작업 + 내 저장 프롬프트)
 - **비교 모드** (두 모델에 같은 질문을 동시에 · 이미지 인식은 모델별로 적용)
+- **Claude 구독 연동**: 컴퓨터에 설치·로그인된 **Claude Code CLI**의 Claude Pro/Max 구독을 그대로 사용합니다. 모델 선택의 `Claude 구독 (Claude Code)` 그룹에서 Claude Sonnet·Opus·Haiku를 고르면 스트리밍, 사고 과정, 이미지 인식, 도구(사진 보정 포함), 제목 자동 생성까지 모두 구독으로 동작합니다 (API 키 불필요, `claude auth login` 필요)
 - **모델 관리** (Ollama 모델 받기 진행률 · 삭제) · 컨텍스트/토큰/keep_alive 설정
 - **토큰·속도(tok/s) 표시**, 테마(시스템/밝게/어둡게), 모바일 레이아웃
 - 프리셋: Ollama, MLX, DeepSeek, Qwen

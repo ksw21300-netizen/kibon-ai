@@ -8,16 +8,30 @@ import type {
   ChatCompletionMessageParam,
   ChatCompletionTool,
 } from "openai/resources/chat/completions";
+import { friendlyClaudeError, runClaudeStreaming } from "@/lib/claude";
 import { trimHistory } from "@/lib/context";
 import { db, schema } from "@/lib/db";
 import { searchKnowledge } from "@/lib/rag";
-import { RESPONSE_STYLES, type MessageMeta, type Settings, type ToolTrace, type Usage } from "@/lib/types";
+import {
+  RESPONSE_STYLES,
+  isClaudeSubscriptionModel,
+  type MessageMeta,
+  type Settings,
+  type ToolTrace,
+  type Usage,
+} from "@/lib/types";
 import { TOOL_DEFINITIONS, runTool } from "@/lib/tools";
 import { DEFAULT_BASE_URL, DEFAULT_SYSTEM } from "@/lib/types";
 
 const UPLOADS_DIR = path.join(process.cwd(), "data", "uploads");
 const IMAGE_MD_RE = /!\[([^\]]*)\]\((\/api\/uploads\/([^)]+))\)/g;
 const MAX_TOOL_STEPS = 5;
+const IMAGE_HINT =
+  "이미지 편집 도구(edit_image)를 사용할 수 있습니다. 사용자가 첨부한 사진의 보정·편집을 요청하면 반드시 edit_image를 호출하고, " +
+  "결과로 받은 Markdown 이미지(![...](/api/uploads/...))를 최종 답변에 포함해 보여주세요. " +
+  "사진 파일명을 모르면 image 값에 \"image\"라고 넣어도 가장 최근에 첨부한 사진을 자동으로 사용합니다. " +
+  "프리셋: tough(터프/드라마틱), dramatic, vivid, warm, cool, bw, vintage, soft, clean. " +
+  "세부 조정: brightness·contrast·saturation·sharpness(배수, 1=유지), warmth(-0.5~0.5), vignette(0~0.8), grain(0~30), fade(0~0.4), grayscale.";
 
 type IncomingMessage = { role: "user" | "assistant"; content: string };
 
@@ -36,6 +50,8 @@ type ChatBody = {
   responseStyle?: Settings["responseStyle"];
   keepAlive?: string;
   toolsEnabled?: boolean;
+  /** Models (among primary/compare) that support app tools. Overrides toolsEnabled per model. */
+  toolsModels?: string[];
   ragEnabled?: boolean;
   embeddingModel?: string;
   vision?: boolean;
@@ -84,6 +100,9 @@ export async function POST(request: Request) {
   const responseStyle = body.responseStyle ?? "default";
   const keepAlive = String(body.keepAlive ?? "").trim();
   const toolsEnabled = body.toolsEnabled !== false;
+  const toolsModels = Array.isArray(body.toolsModels)
+    ? body.toolsModels.filter((x): x is string => typeof x === "string")
+    : null;
   const ragEnabled = Boolean(body.ragEnabled);
   const embeddingModel = String(body.embeddingModel ?? "").trim();
   const ollama = Boolean(body.ollama);
@@ -182,18 +201,8 @@ export async function POST(request: Request) {
     }
   }
 
-  if (toolsEnabled) {
-    const imageHint =
-      "이미지 편집 도구(edit_image)를 사용할 수 있습니다. 사용자가 첨부한 사진의 보정·편집을 요청하면 반드시 edit_image를 호출하고, " +
-      "결과로 받은 Markdown 이미지(![...](/api/uploads/...))를 최종 답변에 포함해 보여주세요. " +
-      "사진 파일명을 모르면 image 값에 \"image\"라고 넣어도 가장 최근에 첨부한 사진을 자동으로 사용합니다. " +
-      "프리셋: tough(터프/드라마틱), dramatic, vivid, warm, cool, bw, vintage, soft, clean. " +
-      "세부 조정: brightness·contrast·saturation·sharpness(배수, 1=유지), warmth(-0.5~0.5), vignette(0~0.8), grain(0~30), fade(0~0.4), grayscale.";
-    systemPrompt = systemPrompt ? `${systemPrompt}\n\n${imageHint}` : imageHint;
-  }
-
   if (messages.some((m) => m.content.includes("](/api/uploads/"))) {
-    const blind = modelList.filter((m) => !visionSet.has(m));
+    const blind = modelList.filter((m) => !isClaudeSubscriptionModel(m) && !visionSet.has(m));
     const bridgeReady = ollama && Boolean(visionHelperModel);
     const blindWithoutBridge = bridgeReady ? [] : blind;
     if (blindWithoutBridge.length) {
@@ -233,9 +242,11 @@ export async function POST(request: Request) {
       if (notice) send({ type: "notice", message: notice });
 
       const client = new OpenAI({ baseURL: baseUrl, apiKey: apiKey || "ollama", maxRetries: 1 });
+      const appUrl = process.env.KIBON_APP_URL || new URL(request.url).origin;
 
-      const tasks = modelList.map((m, streamIndex) =>
-        runModel({
+      const tasks = modelList.map((m, streamIndex) => {
+        const modelToolsEnabled = toolsEnabled && (!toolsModels || toolsModels.includes(m));
+        const args: RunArgs = {
           client,
           model: m,
           streamIndex,
@@ -252,7 +263,7 @@ export async function POST(request: Request) {
           lastImage,
           temperature,
           maxTokens,
-          toolsEnabled,
+          toolsEnabled: modelToolsEnabled,
           ollama,
           keepAlive,
           imageBackend,
@@ -260,8 +271,10 @@ export async function POST(request: Request) {
           imageModel,
           sources,
           trimmed,
-        }),
-      );
+          appUrl,
+        };
+        return isClaudeSubscriptionModel(m) ? runClaudeModel(args) : runModel(args);
+      });
 
       await Promise.all(tasks);
       closed = true;
@@ -308,6 +321,7 @@ type RunArgs = {
   imageModel: string;
   sources: NonNullable<MessageMeta["sources"]>;
   trimmed: number;
+  appUrl: string;
 };
 
 async function runModel(args: RunArgs): Promise<void> {
@@ -327,9 +341,15 @@ async function runModel(args: RunArgs): Promise<void> {
 
   const vision = args.visionSet.has(model);
   const modelMessages = await buildMessagesForModel(args, model, vision, send);
+  const effectiveSystemPrompt =
+    args.toolsEnabled && IMAGE_HINT
+      ? args.systemPrompt
+        ? `${args.systemPrompt}\n\n${IMAGE_HINT}`
+        : IMAGE_HINT
+      : args.systemPrompt;
 
   const working: ChatCompletionMessageParam[] = [
-    ...(args.systemPrompt ? [{ role: "system" as const, content: args.systemPrompt }] : []),
+    ...(effectiveSystemPrompt ? [{ role: "system" as const, content: effectiveSystemPrompt }] : []),
     ...modelMessages,
   ];
 
@@ -468,7 +488,14 @@ async function runModel(args: RunArgs): Promise<void> {
   // retry once with thinking disabled through the Ollama native API.
   if (!content.trim() && !request.signal.aborted && args.ollama) {
     try {
-      const retry = await retryWithoutThinking(args, modelMessages, tools, send, streamIndex);
+      const retry = await retryWithoutThinking(
+        args,
+        modelMessages,
+        tools,
+        send,
+        streamIndex,
+        effectiveSystemPrompt,
+      );
       if (retry.content.trim()) {
         content = retry.content;
         finishReason = retry.doneReason ?? "stop";
@@ -523,6 +550,79 @@ async function runModel(args: RunArgs): Promise<void> {
       message = "모델이 빈 답변을 보냈습니다. 다시 시도하거나 다른 모델을 선택해 보세요.";
     }
     send({ type: "error", stream: streamIndex, error: message });
+  }
+}
+
+async function runClaudeModel(args: RunArgs): Promise<void> {
+  const { model, streamIndex, send, request } = args;
+  const startedAt = Date.now();
+  const tools: ToolTrace[] = [];
+  const usage: Usage = {};
+  let failedError: string | null = null;
+
+  const effectiveSystemPrompt = args.toolsEnabled
+    ? args.systemPrompt
+      ? `${args.systemPrompt}\n\n${IMAGE_HINT}`
+      : IMAGE_HINT
+    : args.systemPrompt;
+
+  const result = await runClaudeStreaming({
+    model,
+    systemPrompt: effectiveSystemPrompt,
+    messages: args.trimmedMessages,
+    uploadsDir: UPLOADS_DIR,
+    appUrl: args.appUrl,
+    toolsEnabled: args.toolsEnabled,
+    imageBackend: args.imageBackend,
+    imageEndpoint: args.imageEndpoint,
+    imageModel: args.imageModel,
+    lastImage: args.lastImage,
+    signal: request.signal,
+    onDelta: (delta) => send({ type: "delta", stream: streamIndex, delta }),
+    onReasoning: (delta) => send({ type: "reasoning", stream: streamIndex, delta }),
+    onTool: (tool) => send({ type: "tool", stream: streamIndex, tool }),
+  });
+
+  let content = result.content;
+  const allReasoning = result.reasoning;
+  tools.push(...result.tools);
+  if (result.promptTokens) usage.promptTokens = result.promptTokens;
+  if (result.completionTokens) usage.completionTokens = result.completionTokens;
+  if (result.error) failedError = friendlyClaudeError(result.error);
+
+  // Guarantee edited images are visible even if the model forgets the Markdown
+  const editedUrls = new Set<string>();
+  for (const trace of tools) {
+    if (trace.name !== "edit_image") continue;
+    for (const match of trace.result.matchAll(/\/api\/uploads\/edit-[^\s)]+/g)) editedUrls.add(match[0]);
+  }
+  for (const url of editedUrls) {
+    if (!content.includes(url)) content += `\n\n![편집된 이미지](${url})`;
+  }
+
+  const meta = buildMeta(usage, startedAt, tools, args.sources, args.trimmed, allReasoning);
+  const messageId = saveAssistant(args.sessionId, model, content, meta);
+  const partial = Boolean(content.trim() && (failedError || request.signal.aborted));
+  send({
+    type: "done",
+    stream: streamIndex,
+    sessionId: args.sessionId,
+    created: args.created,
+    messageId,
+    content,
+    meta,
+    ...(partial ? { partial: true } : {}),
+  });
+
+  if (failedError && content.trim() && !request.signal.aborted) {
+    send({ type: "error", stream: streamIndex, error: failedError });
+  }
+  if (!content.trim() && !request.signal.aborted) {
+    send({
+      type: "error",
+      stream: streamIndex,
+      error: failedError ?? "Claude 모델이 빈 답변을 보냈습니다. 다시 시도해 보세요.",
+    });
   }
 }
 
@@ -679,6 +779,7 @@ async function retryWithoutThinking(
   tools: ToolTrace[],
   send: (payload: Record<string, unknown>) => void,
   streamIndex: number,
+  systemPrompt = args.systemPrompt,
 ): Promise<{
   content: string;
   thinking?: string;
@@ -689,7 +790,7 @@ async function retryWithoutThinking(
   const root = args.baseUrl.replace(/\/v1\/?$/, "");
   const nativeMessages = toNativeMessages(
     [
-      ...(args.systemPrompt ? [{ role: "system" as const, content: args.systemPrompt }] : []),
+      ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
       ...modelMessages,
     ],
     tools,

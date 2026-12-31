@@ -1,10 +1,12 @@
 import OpenAI from "openai";
+import { listClaudeModels } from "@/lib/claude";
 import { DEFAULT_BASE_URL, type ModelInfo } from "@/lib/types";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const baseUrl = (url.searchParams.get("baseUrl") || DEFAULT_BASE_URL).replace(/\/+$/, "");
   const apiKey = url.searchParams.get("apiKey") || "ollama";
+  const claudeModels = await listClaudeModels();
 
   // 1) Ollama native API gives richer info (size, context length, capabilities, running models)
   const root = baseUrl.replace(/\/v1$/, "");
@@ -39,6 +41,7 @@ export async function GET(request: Request) {
             : /embed|bge-m3|mxbai/i.test(m.name);
         return {
           id: m.name,
+          provider: "ollama" as const,
           size: m.size,
           context: m.details?.context_length,
           capabilities,
@@ -46,7 +49,12 @@ export async function GET(request: Request) {
           embedding,
         };
       });
-      return Response.json({ models, source: "ollama", root });
+      const combined = [...models, ...claudeModels];
+      return Response.json({
+        models: combined,
+        source: models.length ? "ollama" : claudeModels.length ? "claude" : "ollama",
+        root,
+      });
     }
   } catch {
     // not an Ollama server; fall through to OpenAI-compatible listing
@@ -57,11 +65,23 @@ export async function GET(request: Request) {
     const client = new OpenAI({ baseURL: baseUrl, apiKey: apiKey || "ollama", timeout: 8000 });
     const list = await client.models.list();
     const models: ModelInfo[] = list.data
-      .map((m) => ({ id: m.id, embedding: /embed|bge-m3|mxbai/i.test(m.id) }))
+      .map((m) => ({
+        id: m.id,
+        provider: "openai" as const,
+        embedding: /embed|bge-m3|mxbai/i.test(m.id),
+      }))
       .sort((a, b) => a.id.localeCompare(b.id));
-    return Response.json({ models, source: "openai", root });
+    const combined = [...models, ...claudeModels];
+    return Response.json({
+      models: combined,
+      source: models.length ? "openai" : claudeModels.length ? "claude" : "openai",
+      root,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (claudeModels.length) {
+      return Response.json({ models: claudeModels, source: "claude", root });
+    }
     return Response.json({ models: [], error: friendlyError(message), source: "unknown", root });
   }
 }

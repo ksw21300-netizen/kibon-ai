@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { MessageMeta, ToolTrace } from "@/lib/types";
+import { modelDisplayName, type MessageMeta, type ToolTrace } from "@/lib/types";
 import Markdown from "./Markdown";
 import {
   ArrowDownIcon,
@@ -354,7 +354,7 @@ function AssistantBubble({
         <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-muted">
           {message.model ? (
             <span className="mr-1 rounded-full border border-line/80 bg-surface/60 px-2 py-0.5 text-[10px] font-medium tracking-wide text-muted">
-              {message.model}
+              {modelDisplayName(message.model)}
             </span>
           ) : null}
           <span className="opacity-70 transition-opacity group-hover:opacity-100">
@@ -378,7 +378,7 @@ function StreamingBubble({ stream }: { stream: StreamView }) {
       <Avatar />
       <div className="min-w-0 flex-1 pt-0.5">
         <div className="mb-2 inline-flex rounded-full border border-line/80 bg-surface/60 px-2 py-0.5 text-[10px] font-medium tracking-wide text-muted">
-          {stream.model}
+          {modelDisplayName(stream.model)}
         </div>
         {stream.tools.length ? (
           <div className="mb-2 flex flex-wrap gap-1.5 text-[11px] text-muted">

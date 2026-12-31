@@ -511,6 +511,75 @@ describe("POST /api/chat", () => {
     expect(result.errors[0].error).toContain("도구 호출 형식");
   });
 
+  it("streams Claude subscription models through the local Claude Code CLI", async () => {
+    const fake = path.join(tmpDir, "fake-claude.cjs");
+    fs.writeFileSync(
+      fake,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+if (args[0] === "auth") {
+  process.stdout.write(JSON.stringify({ loggedIn: true, planTier: "pro", authMethod: "claude.ai" }));
+  process.exit(0);
+}
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (c) => { input += c; });
+process.stdin.on("end", () => {
+  if (process.env.FAKE_CLAUDE_CAPTURE) fs.writeFileSync(process.env.FAKE_CLAUDE_CAPTURE, input);
+  const send = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+  send({ type: "system", subtype: "init", model: "claude-sonnet-5-6" });
+  send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "생각 중" } } });
+  if (input.includes("TOOL_TEST")) {
+    send({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu_1", name: "mcp__kibon__calculate", input: { expression: "1+1" } }] } });
+    send({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu_1", content: [{ type: "text", text: "2" }] }] } });
+  }
+  send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "클로드 " } } });
+  send({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "답변" } } });
+  send({ type: "assistant", message: { content: [{ type: "text", text: "클로드 답변" }] } });
+  send({ type: "result", result: "클로드 답변", is_error: false, subtype: "success", usage: { input_tokens: 2, cache_creation_input_tokens: 8, cache_read_input_tokens: 2, output_tokens: 3 }, modelUsage: { "claude-sonnet-5-6": {} } });
+});
+`,
+      { mode: 0o755 },
+    );
+    const capture = path.join(tmpDir, "claude-input.jsonl");
+    const prevCli = process.env.CLAUDE_CLI_PATH;
+    const prevCapture = process.env.FAKE_CLAUDE_CAPTURE;
+    process.env.CLAUDE_CLI_PATH = fake;
+    process.env.FAKE_CLAUDE_CAPTURE = capture;
+    try {
+      const result = await postChat({
+        model: "claude-sonnet",
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        toolsEnabled: true,
+        toolsModels: ["claude-sonnet"],
+        visionModels: ["claude-sonnet"],
+        messages: [{ role: "user", content: "TOOL_TEST 안녕" }],
+      });
+
+      expect(requests.length).toBe(0);
+      expect(result.errors.length).toBe(0);
+      expect(result.deltas.map((e) => e.delta).join("")).toBe("클로드 답변");
+      const done = result.done[0];
+      expect(done.content).toBe("클로드 답변");
+      expect(done.meta.usage.promptTokens).toBe(12);
+      expect(done.meta.usage.completionTokens).toBe(3);
+      expect(done.meta.reasoning).toContain("생각 중");
+      expect(result.tools.length).toBe(1);
+      expect(result.tools[0].tool.name).toBe("calculate");
+      expect(result.tools[0].tool.result).toBe("2");
+      expect(done.meta.tools[0].name).toBe("calculate");
+      expect(fs.readFileSync(capture, "utf8")).toContain("TOOL_TEST 안녕");
+    } finally {
+      if (prevCli === undefined) delete process.env.CLAUDE_CLI_PATH;
+      else process.env.CLAUDE_CLI_PATH = prevCli;
+      if (prevCapture === undefined) delete process.env.FAKE_CLAUDE_CAPTURE;
+      else process.env.FAKE_CLAUDE_CAPTURE = prevCapture;
+      fs.rmSync(fake, { force: true });
+      fs.rmSync(capture, { force: true });
+    }
+  });
+
   it("edits the attached image through edit_image and appends the Markdown result", async () => {
     if (!fs.existsSync(path.join(ROOT, ".venv", "bin", "python"))) return;
     const sourceName = "__test-edit.png";

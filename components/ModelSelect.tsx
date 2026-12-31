@@ -1,6 +1,6 @@
 "use client";
 
-import type { ModelInfo } from "@/lib/types";
+import { modelDisplayName, type ModelInfo } from "@/lib/types";
 import { ChevronDownIcon, RefreshIcon } from "./icons";
 
 type Props = {
@@ -21,6 +21,8 @@ export function formatBytes(bytes?: number): string {
 export default function ModelSelect({ models, value, loading, onChange, onRefresh }: Props) {
   const hasValue = value && models.some((m) => m.id === value);
   const showValue = value && !hasValue;
+  const claudeModels = models.filter((m) => m.provider === "claude");
+  const otherModels = models.filter((m) => m.provider !== "claude");
 
   return (
     <div className="flex items-center gap-1.5">
@@ -33,13 +35,26 @@ export default function ModelSelect({ models, value, loading, onChange, onRefres
           className="h-9 max-w-[140px] appearance-none truncate rounded-xl border border-line/80 bg-surface/80 py-1.5 pl-3 pr-8 text-[13px] font-medium shadow-sm outline-none transition-all hover:border-line hover:bg-surface focus:border-accent/50 disabled:opacity-60 sm:max-w-[300px]"
         >
           {!value ? <option value="">{loading ? "불러오는 중…" : "모델 선택"}</option> : null}
-          {showValue ? <option value={value}>{value}</option> : null}
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.id}
-              {m.size ? ` · ${formatBytes(m.size)}` : ""}
-            </option>
-          ))}
+          {showValue ? <option value={value}>{modelDisplayName(value)}</option> : null}
+          {claudeModels.length > 0 ? (
+            <optgroup label="Claude 구독 (Claude Code)">
+              {claudeModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {modelDisplayName(m.id)}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          {otherModels.length > 0 ? (
+            <optgroup label={claudeModels.length > 0 ? "로컬 · 기타 모델" : "모델"}>
+              {otherModels.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {modelDisplayName(m.id)}
+                  {m.size ? ` · ${formatBytes(m.size)}` : ""}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </select>
         <ChevronDownIcon className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
       </div>

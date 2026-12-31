@@ -1,8 +1,12 @@
 import { asc, eq } from "drizzle-orm";
 import OpenAI from "openai";
+import { claudeComplete, friendlyClaudeError } from "@/lib/claude";
 import { db, schema } from "@/lib/db";
 import { toSessionInfo } from "@/lib/serialize";
-import { DEFAULT_BASE_URL } from "@/lib/types";
+import { DEFAULT_BASE_URL, isClaudeSubscriptionModel } from "@/lib/types";
+
+const TITLE_SYSTEM =
+  "대화 내용을 요약해 한국어 제목을 만들어라. 20자 이내, 따옴표·마침표 없이 제목만 한 줄로 답하라.";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -37,26 +41,33 @@ export async function POST(request: Request, { params }: Params) {
     .slice(0, 1400);
 
   try {
-    const client = new OpenAI({
-      baseURL: String(body.baseUrl || DEFAULT_BASE_URL),
-      apiKey: String(body.apiKey || "ollama"),
-      maxRetries: 1,
-      timeout: 45000,
-    });
-    const res = await client.chat.completions.create({
-      model,
-      messages: [
-        {
-          role: "system",
-          content:
-            "대화 내용을 요약해 한국어 제목을 만들어라. 20자 이내, 따옴표·마침표 없이 제목만 한 줄로 답하라.",
-        },
-        { role: "user", content: excerpt },
-      ],
-      temperature: 0.2,
-      max_tokens: 300,
-    });
-    const title = cleanTitle(res.choices?.[0]?.message?.content ?? "");
+    let rawTitle = "";
+    if (isClaudeSubscriptionModel(model)) {
+      rawTitle = await claudeComplete({
+        model: "claude-haiku",
+        system: TITLE_SYSTEM,
+        prompt: excerpt,
+        timeoutMs: 45000,
+      });
+    } else {
+      const client = new OpenAI({
+        baseURL: String(body.baseUrl || DEFAULT_BASE_URL),
+        apiKey: String(body.apiKey || "ollama"),
+        maxRetries: 1,
+        timeout: 45000,
+      });
+      const res = await client.chat.completions.create({
+        model,
+        messages: [
+          { role: "system", content: TITLE_SYSTEM },
+          { role: "user", content: excerpt },
+        ],
+        temperature: 0.2,
+        max_tokens: 300,
+      });
+      rawTitle = res.choices?.[0]?.message?.content ?? "";
+    }
+    const title = cleanTitle(rawTitle);
     if (!title) return Response.json({ error: "제목을 만들지 못했습니다." }, { status: 502 });
 
     db.update(schema.sessions)
@@ -66,8 +77,9 @@ export async function POST(request: Request, { params }: Params) {
     const updated = db.select().from(schema.sessions).where(eq(schema.sessions.id, id)).get()!;
     return Response.json({ session: toSessionInfo(updated) });
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
     return Response.json(
-      { error: error instanceof Error ? error.message : String(error) },
+      { error: isClaudeSubscriptionModel(model) ? friendlyClaudeError(message) : message },
       { status: 502 },
     );
   }

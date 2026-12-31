@@ -179,7 +179,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                 />
               </Field>
 
-              <Field label="모델 이름" hint="서버에 있는 모델 이름. 비워두면 모델 목록에서 첫 번째 모델을 자동으로 고릅니다.">
+              <Field label="모델 이름" hint="서버에 있는 모델 이름. 비워두면 모델 목록에서 첫 번째 모델을 자동으로 고릅니다. Claude 구독(Claude Code)에 로그인되어 있으면 Claude 모델도 모델 목록에 자동으로 추가됩니다.">
                 <input
                   type="text"
                   value={draft.model}

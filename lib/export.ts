@@ -1,4 +1,4 @@
-import type { MessageMeta } from "./types";
+import { modelDisplayName, type MessageMeta } from "./types";
 
 export type ExportMessage = {
   role: string;
@@ -16,7 +16,7 @@ export function sessionToMarkdown(title: string, messages: ExportMessage[], expo
     if (m.role === "user") {
       lines.push("## 사용자", "", m.content.trim(), "");
     } else if (m.role === "assistant") {
-      const model = m.model ? ` (${m.model})` : "";
+      const model = m.model ? ` (${modelDisplayName(m.model)})` : "";
       lines.push(`## 어시스턴트${model}`, "", m.content.trim(), "");
       if (m.meta?.reasoning) {
         lines.push("<details>", "<summary>사고 과정</summary>", "", m.meta.reasoning.trim(), "", "</details>", "");

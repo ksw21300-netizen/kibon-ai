@@ -297,7 +297,7 @@ export default function Sidebar({
             <span className="min-w-0 flex-1">
               <span className="block truncate text-xs font-medium">{hostOf(baseUrl)}</span>
               <span className="mt-0.5 block text-[11px] text-muted">
-                {connected ? `모델 ${modelCount}개 연결됨` : "연결 안 됨"}
+                {connected ? `모델 ${modelCount}개 사용 가능` : "연결 안 됨"}
               </span>
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-xl text-muted transition-colors group-hover:bg-surface group-hover:text-ink">

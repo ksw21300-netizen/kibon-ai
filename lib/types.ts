@@ -74,8 +74,14 @@ export type Settings = {
   imageModel: string;
 };
 
+export type ModelProvider = "ollama" | "openai" | "claude";
+
 export type ModelInfo = {
   id: string;
+  /** Friendly display name when it differs from the technical id (e.g. Claude Sonnet). */
+  label?: string;
+  /** Which backend serves this model. Defaults to the connection's detected source. */
+  provider?: ModelProvider;
   size?: number;
   context?: number;
   capabilities?: string[];
@@ -83,6 +89,46 @@ export type ModelInfo = {
   /** Embedding-only model (not usable for chat) */
   embedding?: boolean;
 };
+
+/**
+ * Claude models available through the locally signed-in Claude Code CLI subscription
+ * (Claude Pro/Max). The aliases always resolve to the latest model in each family.
+ */
+export const CLAUDE_MODELS: ModelInfo[] = [
+  {
+    id: "claude-sonnet",
+    label: "Claude Sonnet",
+    provider: "claude",
+    capabilities: ["tools", "vision"],
+  },
+  {
+    id: "claude-opus",
+    label: "Claude Opus",
+    provider: "claude",
+    capabilities: ["tools", "vision"],
+  },
+  {
+    id: "claude-haiku",
+    label: "Claude Haiku",
+    provider: "claude",
+    capabilities: ["tools", "vision"],
+  },
+];
+
+export const CLAUDE_MODEL_ALIASES: Record<string, string> = {
+  "claude-sonnet": "sonnet",
+  "claude-opus": "opus",
+  "claude-haiku": "haiku",
+};
+
+export function isClaudeSubscriptionModel(id?: string | null): boolean {
+  return Boolean(id && Object.prototype.hasOwnProperty.call(CLAUDE_MODEL_ALIASES, id));
+}
+
+export function modelDisplayName(id?: string | null): string {
+  if (!id) return "";
+  return CLAUDE_MODELS.find((m) => m.id === id)?.label ?? id;
+}
 
 export const DEFAULT_BASE_URL = "http://localhost:11434/v1";
 export const DEFAULT_CHAT_MODEL = "qwen4-hermes:latest";
