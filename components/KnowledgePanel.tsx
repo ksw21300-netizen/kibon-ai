@@ -55,7 +55,7 @@ export default function KnowledgePanel({ draft, onPatch }: Props) {
 
   return (
     <div className="space-y-5">
-      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-canvas p-3">
+      <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line/80 bg-canvas/60 p-3">
         <input
           type="checkbox"
           checked={draft.ragEnabled}
@@ -71,7 +71,7 @@ export default function KnowledgePanel({ draft, onPatch }: Props) {
         </span>
       </label>
 
-      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-canvas p-3">
+      <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-line/80 bg-canvas/60 p-3">
         <input
           type="checkbox"
           checked={draft.toolsEnabled}
@@ -96,7 +96,7 @@ export default function KnowledgePanel({ draft, onPatch }: Props) {
             onChange={(e) => onPatch({ embeddingModel: e.target.value })}
             placeholder="nomic-embed-text"
             spellCheck={false}
-            className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-[13px] outline-none focus:border-accent/60"
+            className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 font-mono text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
           />
           <span className="mt-1.5 block text-[11px] leading-relaxed text-muted">
             Ollama를 쓴다면 터미널에서 <code>ollama pull {draft.embeddingModel || "nomic-embed-text"}</code> 를 한 번
@@ -105,7 +105,7 @@ export default function KnowledgePanel({ draft, onPatch }: Props) {
         </label>
       </div>
 
-      <div className="rounded-xl border border-line bg-canvas p-4">
+      <div className="rounded-2xl border border-line/80 bg-canvas/60 p-4">
         <p className="mb-2 text-[13px] font-medium">지식창고 상태</p>
         <div className="space-y-1 text-xs text-muted">
           <p>
@@ -125,7 +125,7 @@ export default function KnowledgePanel({ draft, onPatch }: Props) {
           type="button"
           onClick={() => void runIndex()}
           disabled={indexing}
-          className="mt-3 rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="mt-3 rounded-xl bg-ink px-3.5 py-2 text-xs font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {indexing ? "색인 중…" : "지식창고 색인하기"}
         </button>

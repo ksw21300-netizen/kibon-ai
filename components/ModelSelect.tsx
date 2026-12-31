@@ -30,7 +30,7 @@ export default function ModelSelect({ models, value, loading, onChange, onRefres
           value={value}
           onChange={(e) => onChange(e.target.value)}
           disabled={loading}
-          className="h-9 max-w-[220px] appearance-none truncate rounded-lg border border-line bg-surface py-1.5 pl-3 pr-8 text-sm font-medium outline-none transition-colors hover:border-accent/50 focus:border-accent/60 disabled:opacity-60 sm:max-w-[300px]"
+          className="h-9 max-w-[140px] appearance-none truncate rounded-xl border border-line/80 bg-surface/80 py-1.5 pl-3 pr-8 text-[13px] font-medium shadow-sm outline-none transition-all hover:border-line hover:bg-surface focus:border-accent/50 disabled:opacity-60 sm:max-w-[300px]"
         >
           {!value ? <option value="">{loading ? "불러오는 중…" : "모델 선택"}</option> : null}
           {showValue ? <option value={value}>{value}</option> : null}
@@ -48,7 +48,7 @@ export default function ModelSelect({ models, value, loading, onChange, onRefres
         onClick={onRefresh}
         title="모델 목록 새로고침"
         aria-label="모델 목록 새로고침"
-        className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:border-accent/50 hover:text-ink"
+        className="hidden h-9 w-9 items-center justify-center rounded-xl border border-line/80 bg-surface/80 text-muted shadow-sm transition-all hover:border-line hover:bg-surface hover:text-ink sm:flex"
       >
         <RefreshIcon className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
       </button>

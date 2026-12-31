@@ -5,14 +5,15 @@ import type { MessageMeta, ToolTrace } from "@/lib/types";
 import Markdown from "./Markdown";
 import {
   ArrowDownIcon,
+  ArrowUpRightIcon,
+  ChevronDownIcon,
   CopyIcon,
   FileIcon,
   PencilIcon,
   RotateIcon,
-  SparkIcon,
-  UserIcon,
   WrenchIcon,
 } from "./icons";
+import { BrandLockup, BrandMark } from "./Brand";
 
 export type UiMessage = {
   id: number;
@@ -118,11 +119,11 @@ export default function MessageList({
   return (
     <div className="relative min-h-0 flex-1">
       <div ref={scrollRef} onScroll={handleScroll} className="h-full overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
+        <div className="mx-auto w-full max-w-[792px] px-4 py-8 sm:px-8">
           {empty ? (
             <EmptyState onSuggestion={onSuggestion} />
           ) : (
-            <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-7">
               {messages.map((m, i) => {
                 if (m.role === "user") {
                   return (
@@ -154,13 +155,13 @@ export default function MessageList({
               ))}
 
               {danglingUser ? (
-                <div className="fade-up flex gap-3">
+                <div className="fade-up flex gap-3.5">
                   <Avatar />
                   <div className="flex flex-1 items-center pt-0.5">
                     <button
                       type="button"
                       onClick={onRegenerate}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:border-accent/50 hover:text-ink"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-muted shadow-sm transition-all hover:border-ink/20 hover:text-ink"
                     >
                       <RotateIcon className="h-3.5 w-3.5" /> 답변 생성
                     </button>
@@ -169,13 +170,13 @@ export default function MessageList({
               ) : null}
 
               {notice ? (
-                <div className="fade-up rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+                <div className="fade-up rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] px-4 py-3 text-[13px] leading-relaxed text-amber-900 dark:text-amber-200">
                   {notice}
                 </div>
               ) : null}
 
               {error ? (
-                <div className="fade-up rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
+                <div className="fade-up rounded-2xl border border-danger/25 bg-danger/[0.07] px-4 py-3 text-[13px] leading-relaxed text-danger">
                   {error}
                 </div>
               ) : null}
@@ -189,7 +190,7 @@ export default function MessageList({
         <button
           type="button"
           onClick={scrollToBottom}
-          className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium shadow-md transition-colors hover:bg-surface-2"
+          className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line/80 bg-surface/90 px-3.5 py-1.5 text-xs font-medium shadow-[0_10px_30px_-12px_rgba(0,0,0,0.35)] backdrop-blur transition-colors hover:bg-surface"
         >
           <ArrowDownIcon className="h-3.5 w-3.5" />
           맨 아래로
@@ -208,23 +209,35 @@ function findLastAssistantIndex(messages: UiMessage[]): number {
 
 function EmptyState({ onSuggestion }: { onSuggestion: (text: string) => void }) {
   return (
-    <div className="flex min-h-[55vh] flex-col items-center justify-center text-center">
-      <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent text-accent-ink shadow-sm">
-        <SparkIcon className="h-7 w-7" strokeWidth={1.6} />
-      </div>
-      <h1 className="text-2xl font-semibold tracking-tight">무엇을 도와드릴까요?</h1>
-      <p className="mt-2 max-w-md text-sm text-muted">
-        내 컴퓨터에서 돌아가는 AI와 대화하세요. 대화 내용은 이 컴퓨터의 <code className="text-xs">data/chat.db</code>에만
-        저장됩니다.
+    <div className="relative flex min-h-[58vh] flex-col items-center justify-center px-2 text-center">
+      <div
+        className="pointer-events-none absolute top-6 h-60 w-60 rounded-full bg-accent/[0.07] blur-3xl"
+        aria-hidden
+      />
+      <BrandLockup className="relative mb-7 h-[88px] drop-shadow-[0_16px_30px_rgba(0,0,0,0.08)] sm:h-[96px]" />
+      <p className="relative text-[10px] font-semibold uppercase tracking-[0.24em] text-muted/80">
+        Private AI Workspace
       </p>
-      <div className="mt-8 grid w-full max-w-xl grid-cols-1 gap-2 sm:grid-cols-2">
-        {SUGGESTIONS.map((s) => (
+      <h1 className="relative mt-3 text-[30px] font-semibold tracking-[-0.045em] sm:text-[36px]">
+        무엇을 도와드릴까요?
+      </h1>
+      <p className="relative mt-3 max-w-md text-[13.5px] leading-relaxed text-muted">
+        내 컴퓨터에서 돌아가는 AI와 대화하세요. 대화 내용은 이 컴퓨터의{" "}
+        <code className="rounded-md border border-line/80 bg-surface px-1.5 py-0.5 font-mono text-[11px] text-ink/80">
+          data/chat.db
+        </code>
+        에만 저장됩니다.
+      </p>
+      <div className="relative mt-9 grid w-full max-w-2xl grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {SUGGESTIONS.map((s, i) => (
           <button
             key={s}
             onClick={() => onSuggestion(s)}
-            className="rounded-xl border border-line bg-surface px-4 py-3 text-left text-sm text-ink transition-colors hover:border-accent/50 hover:bg-surface-2"
+            className="group relative flex items-center gap-3 rounded-2xl border border-line/80 bg-surface/70 px-4 py-3.5 text-left text-[13px] font-medium leading-snug shadow-[0_1px_0_rgba(0,0,0,0.02)] backdrop-blur transition-all hover:-translate-y-0.5 hover:border-ink/15 hover:bg-surface hover:shadow-[0_14px_34px_-22px_rgba(0,0,0,0.35)]"
           >
-            {s}
+            <span className="font-mono text-[10px] font-normal text-muted/65">0{i + 1}</span>
+            <span className="flex-1">{s}</span>
+            <ArrowUpRightIcon className="h-3.5 w-3.5 shrink-0 text-muted/50 transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-accent" />
           </button>
         ))}
       </div>
@@ -253,7 +266,7 @@ function UserBubble({
 }) {
   if (editing) {
     return (
-      <div className="fade-up flex flex-col gap-2 rounded-2xl border border-accent/50 bg-surface p-3">
+      <div className="fade-up flex flex-col gap-2.5 rounded-2xl border border-accent/40 bg-surface p-4 shadow-[0_14px_36px_-24px_rgba(0,0,0,0.3)]">
         <textarea
           autoFocus
           value={editingText}
@@ -267,13 +280,13 @@ function UserBubble({
             }
           }}
           rows={3}
-          className="max-h-60 w-full resize-y rounded-lg bg-transparent text-[0.9375rem] leading-relaxed outline-none"
+          className="max-h-60 w-full resize-y rounded-xl bg-transparent text-[0.9375rem] leading-relaxed outline-none"
         />
         <div className="flex justify-end gap-2">
           <button
             type="button"
             onClick={onCancelEdit}
-            className="rounded-lg border border-line px-3 py-1 text-xs transition-colors hover:bg-surface-2"
+            className="rounded-xl border border-line px-3 py-1.5 text-xs transition-colors hover:bg-surface-2"
           >
             취소
           </button>
@@ -281,7 +294,7 @@ function UserBubble({
             type="button"
             onClick={onSaveEdit}
             disabled={!editingText.trim()}
-            className="rounded-lg bg-accent px-3 py-1 text-xs font-medium text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="rounded-xl bg-ink px-3.5 py-1.5 text-xs font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             저장 후 다시 답변
           </button>
@@ -292,9 +305,9 @@ function UserBubble({
   }
 
   return (
-    <div className="fade-up group flex justify-end gap-3">
-      <div className="flex max-w-[85%] flex-col items-end gap-1">
-        <div className="user-bubble rounded-2xl rounded-tr-md bg-surface-2 px-4 py-2.5">
+    <div className="fade-up group flex justify-end">
+      <div className="flex max-w-[84%] flex-col items-end gap-1">
+        <div className="user-bubble rounded-[22px] rounded-br-[7px] px-4 py-3">
           <Markdown content={message.content} />
         </div>
         {canEdit ? (
@@ -303,14 +316,11 @@ function UserBubble({
             title="메시지 수정"
             aria-label="메시지 수정"
             onClick={onStartEdit}
-            className="rounded-md p-1 text-muted opacity-0 transition-all hover:bg-surface-2 hover:text-ink focus:opacity-100 group-hover:opacity-100"
+            className="rounded-lg p-1.5 text-muted opacity-0 transition-all hover:bg-surface-2 hover:text-ink focus:opacity-100 group-hover:opacity-100"
           >
             <PencilIcon className="h-3.5 w-3.5" />
           </button>
         ) : null}
-      </div>
-      <div className="mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-muted sm:flex">
-        <UserIcon className="h-4 w-4" />
       </div>
     </div>
   );
@@ -326,23 +336,34 @@ function AssistantBubble({
   onRegenerate: () => void;
 }) {
   return (
-    <div className="fade-up flex gap-3">
+    <div className="fade-up group flex gap-3.5">
       <Avatar />
       <div className="min-w-0 flex-1 pt-0.5">
         {message.meta?.reasoning ? (
-          <details className="mb-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted">
-            <summary className="cursor-pointer font-medium select-none">사고 과정</summary>
-            <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap leading-relaxed">
+          <details className="group/reasoning mb-3 rounded-2xl border border-line/80 bg-surface/60 px-3.5 py-2.5 text-xs text-muted">
+            <summary className="flex cursor-pointer items-center gap-1.5 text-[12px] font-medium text-muted transition-colors select-none hover:text-ink">
+              <ChevronDownIcon className="chevron h-3.5 w-3.5" />
+              사고 과정
+            </summary>
+            <div className="mt-2.5 max-h-64 overflow-y-auto border-t border-line/70 pt-2.5 leading-relaxed whitespace-pre-wrap">
               {message.meta.reasoning}
             </div>
           </details>
         ) : null}
         <Markdown content={message.content} />
-        <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
-          {message.model ? <span className="mr-1 font-medium">{message.model}</span> : null}
-          <IconButton label="답변 복사" onClick={() => void copyText(message.content)} icon={<CopyIcon className="h-3.5 w-3.5" />} />
+        <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+          {message.model ? (
+            <span className="mr-1 rounded-full border border-line/80 bg-surface/60 px-2 py-0.5 text-[10px] font-medium tracking-wide text-muted">
+              {message.model}
+            </span>
+          ) : null}
+          <span className="opacity-70 transition-opacity group-hover:opacity-100">
+            <IconButton label="답변 복사" onClick={() => void copyText(message.content)} icon={<CopyIcon className="h-3.5 w-3.5" />} />
+          </span>
           {canRegenerate ? (
-            <IconButton label="다시 생성" onClick={onRegenerate} icon={<RotateIcon className="h-3.5 w-3.5" />} />
+            <span className="opacity-70 transition-opacity group-hover:opacity-100">
+              <IconButton label="다시 생성" onClick={onRegenerate} icon={<RotateIcon className="h-3.5 w-3.5" />} />
+            </span>
           ) : null}
         </div>
         <MetaLine meta={message.meta} />
@@ -353,17 +374,19 @@ function AssistantBubble({
 
 function StreamingBubble({ stream }: { stream: StreamView }) {
   return (
-    <div className="fade-up flex gap-3">
+    <div className="fade-up flex gap-3.5">
       <Avatar />
       <div className="min-w-0 flex-1 pt-0.5">
-        <div className="mb-1 text-[11px] font-medium text-muted">{stream.model}</div>
+        <div className="mb-2 inline-flex rounded-full border border-line/80 bg-surface/60 px-2 py-0.5 text-[10px] font-medium tracking-wide text-muted">
+          {stream.model}
+        </div>
         {stream.tools.length ? (
-          <div className="mb-2 flex flex-wrap gap-1 text-[11px] text-muted">
+          <div className="mb-2 flex flex-wrap gap-1.5 text-[11px] text-muted">
             {stream.tools.map((t, i) => (
               <span
                 key={i}
                 title={`${t.args}\n→ ${t.result}`}
-                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-1.5 py-0.5"
+                className="inline-flex items-center gap-1 rounded-lg border border-line/80 bg-surface/70 px-2 py-0.5"
               >
                 <WrenchIcon className="h-3 w-3" /> {t.name}
               </span>
@@ -371,9 +394,14 @@ function StreamingBubble({ stream }: { stream: StreamView }) {
           </div>
         ) : null}
         {stream.reasoning ? (
-          <details open className="mb-3 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted">
-            <summary className="cursor-pointer font-medium select-none">사고 과정</summary>
-            <div className="mt-2 whitespace-pre-wrap leading-relaxed">{stream.reasoning}</div>
+          <details open className="group/reasoning mb-3 rounded-2xl border border-line/80 bg-surface/60 px-3.5 py-2.5 text-xs text-muted">
+            <summary className="flex cursor-pointer items-center gap-1.5 text-[12px] font-medium text-muted select-none">
+              <ChevronDownIcon className="chevron h-3.5 w-3.5" />
+              사고 과정
+            </summary>
+            <div className="mt-2.5 max-h-64 overflow-y-auto border-t border-line/70 pt-2.5 leading-relaxed whitespace-pre-wrap">
+              {stream.reasoning}
+            </div>
           </details>
         ) : null}
         {stream.text ? (
@@ -396,15 +424,15 @@ function MetaLine({ meta }: { meta?: MessageMeta | null }) {
   if (!sources?.length && !tools?.length && !trimmed && !usage?.completionTokens) return null;
 
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
       {trimmed ? (
-        <span className="rounded-md bg-surface-2 px-1.5 py-0.5">이전 메시지 {trimmed}개 생략</span>
+        <span className="rounded-lg bg-surface-2/80 px-2 py-0.5">이전 메시지 {trimmed}개 생략</span>
       ) : null}
       {tools?.map((t, i) => (
         <span
           key={i}
           title={`${t.args}\n→ ${t.result}`}
-          className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-1.5 py-0.5"
+          className="inline-flex items-center gap-1 rounded-lg border border-line/70 bg-surface/70 px-2 py-0.5"
         >
           <WrenchIcon className="h-3 w-3" /> {t.name}
         </span>
@@ -413,13 +441,13 @@ function MetaLine({ meta }: { meta?: MessageMeta | null }) {
         <span
           key={i}
           title={s.preview}
-          className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-md border border-line bg-surface px-1.5 py-0.5"
+          className="inline-flex max-w-[220px] items-center gap-1 truncate rounded-lg border border-line/70 bg-surface/70 px-2 py-0.5"
         >
           <FileIcon className="h-3 w-3 shrink-0" /> <span className="truncate">{s.file}</span>
         </span>
       ))}
       {usage?.completionTokens ? (
-        <span>
+        <span className="font-mono text-[10px] text-muted/80">
           {usage.promptTokens ? `입력 ${usage.promptTokens.toLocaleString()} · ` : ""}
           출력 {usage.completionTokens.toLocaleString()} tok
           {usage.tokPerSec ? ` · ${usage.tokPerSec} tok/s` : ""}
@@ -431,8 +459,8 @@ function MetaLine({ meta }: { meta?: MessageMeta | null }) {
 
 function Avatar() {
   return (
-    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-accent">
-      <SparkIcon className="h-4 w-4" />
+    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-line/80 bg-surface shadow-sm">
+      <BrandMark className="h-4 w-4" />
     </div>
   );
 }

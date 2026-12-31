@@ -6,6 +6,7 @@ import { PRESETS, RESPONSE_STYLES, type ModelInfo, type Settings } from "@/lib/t
 import KnowledgePanel from "./KnowledgePanel";
 import ModelManager from "./ModelManager";
 import { XIcon } from "./icons";
+import { BrandMark } from "./Brand";
 
 type Props = {
   onClose: () => void;
@@ -77,26 +78,32 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-black/45 backdrop-blur-md" onClick={onClose} aria-hidden />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="설정"
-        className="fade-up relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl"
+        className="fade-up relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-[28px] border border-line/80 bg-surface shadow-[0_40px_120px_-30px_rgba(0,0,0,0.55)]"
       >
-        <div className="flex items-center justify-between px-5 pb-3 pt-4">
-          <h2 className="text-base font-semibold">설정</h2>
+        <div className="flex items-center gap-3 px-6 pb-4 pt-5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-line/80 bg-canvas/60">
+            <BrandMark className="h-4.5 w-4.5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[15px] font-semibold tracking-[-0.02em]">설정</h2>
+            <p className="mt-0.5 text-[11px] text-muted">모델 연결 · 도구 · 화면 환경설정</p>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="닫기"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink"
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-ink"
           >
             <XIcon className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex gap-1 border-b border-line px-4">
+        <div className="mx-4 mb-1 flex gap-1 rounded-xl bg-surface-2/60 p-1">
           {(
             [
               ["general", "일반"],
@@ -108,10 +115,10 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors ${
+              className={`flex-1 rounded-lg px-3 py-2 text-[13px] transition-all ${
                 tab === id
-                  ? "border-accent font-medium text-ink"
-                  : "border-transparent text-muted hover:text-ink"
+                  ? "bg-surface font-medium text-ink shadow-sm"
+                  : "text-muted hover:text-ink"
               }`}
             >
               {label}
@@ -119,7 +126,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
           ))}
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-5">
+        <div className="flex-1 overflow-y-auto px-6 py-6">
           {tab === "general" ? (
             <div className="space-y-5">
               <div>
@@ -137,7 +144,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                           model: p.model || (p.baseUrl.includes("11434") || p.baseUrl.includes("8080") ? "" : draft.model),
                         })
                       }
-                      className={`rounded-xl border px-2.5 py-2 text-left text-xs transition-colors ${
+                      className={`rounded-xl border px-3 py-2.5 text-left text-xs transition-all ${
                         draft.baseUrl === p.baseUrl
                           ? "border-accent bg-accent/10 text-ink"
                           : "border-line hover:bg-surface-2"
@@ -157,7 +164,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                   onChange={(e) => set("baseUrl", e.target.value)}
                   placeholder={DEFAULT_SETTINGS.baseUrl}
                   spellCheck={false}
-                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-[13px] outline-none focus:border-accent/60"
+                  className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 font-mono text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
                 />
               </Field>
 
@@ -168,7 +175,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                   onChange={(e) => set("apiKey", e.target.value)}
                   placeholder="ollama"
                   autoComplete="off"
-                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-[13px] outline-none focus:border-accent/60"
+                  className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 font-mono text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
                 />
               </Field>
 
@@ -179,7 +186,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                   onChange={(e) => set("model", e.target.value)}
                   placeholder="예: qwen3:32b, deepseek-chat"
                   spellCheck={false}
-                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-[13px] outline-none focus:border-accent/60"
+                  className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 font-mono text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
                 />
               </Field>
 
@@ -206,7 +213,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                     step={512}
                     value={draft.contextTokens}
                     onChange={(e) => set("contextTokens", Number(e.target.value))}
-                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+                    className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
                   />
                 </Field>
                 <Field label="최대 답변 토큰" hint="한 번의 답변 길이 제한. 0 = 제한 없음. 너무 길게 나올 때 줄이세요.">
@@ -216,7 +223,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                     step={256}
                     value={draft.maxTokens}
                     onChange={(e) => set("maxTokens", Number(e.target.value))}
-                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+                    className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
                   />
                 </Field>
               </div>
@@ -226,7 +233,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                   <select
                     value={draft.responseStyle}
                     onChange={(e) => set("responseStyle", e.target.value as Settings["responseStyle"])}
-                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+                    className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
                   >
                     {RESPONSE_STYLES.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -239,7 +246,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                   <select
                     value={draft.theme}
                     onChange={(e) => set("theme", e.target.value as Settings["theme"])}
-                    className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+                    className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
                   >
                     <option value="system">시스템 설정</option>
                     <option value="light">라이트</option>
@@ -258,7 +265,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                   onChange={(e) => set("keepAlive", e.target.value)}
                   placeholder="5m"
                   spellCheck={false}
-                  className="w-full rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-[13px] outline-none focus:border-accent/60"
+                  className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 font-mono text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
                 />
               </Field>
 
@@ -267,7 +274,7 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
                   value={draft.system}
                   onChange={(e) => set("system", e.target.value)}
                   rows={3}
-                  className="w-full resize-y rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] leading-relaxed outline-none focus:border-accent/60"
+                  className="w-full resize-y rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 text-[13px] leading-relaxed outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
                 />
               </Field>
 
@@ -286,11 +293,11 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
+        <div className="flex items-center justify-between gap-2 border-t border-line/70 bg-canvas/40 px-6 py-4">
           <button
             type="button"
             onClick={() => setDraft({ ...DEFAULT_SETTINGS })}
-            className="rounded-lg px-3 py-1.5 text-sm text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+            className="rounded-xl px-3 py-1.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-ink"
           >
             초기값으로
           </button>
@@ -298,14 +305,14 @@ export default function SettingsDialog({ onClose, models, onRefreshModels }: Pro
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-line px-4 py-1.5 text-sm transition-colors hover:bg-surface-2"
+              className="rounded-xl border border-line/80 px-4 py-2 text-[13px] transition-colors hover:bg-surface-2"
             >
               취소
             </button>
             <button
               type="button"
               onClick={save}
-              className="rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-accent-ink transition-opacity hover:opacity-90"
+              className="rounded-xl bg-ink px-4 py-2 text-[13px] font-medium text-canvas transition-opacity hover:opacity-90"
             >
               저장
             </button>
@@ -329,8 +336,8 @@ function ImagePanel({
   onPatch: (patch: Partial<Settings>) => void;
 }) {
   return (
-    <div className="mt-6 rounded-xl border border-line bg-canvas p-3.5">
-      <p className="text-[13px] font-medium">이미지 편집 (사진 보정)</p>
+    <div className="mt-6 rounded-2xl border border-line/80 bg-canvas/60 p-4">
+      <p className="text-[13px] font-semibold">이미지 편집 (사진 보정)</p>
       <p className="mt-1 text-[11px] leading-relaxed text-muted">
         채팅에 사진을 첨부하고 &ldquo;터프하게 보정해줘&rdquo;처럼 요청하면 AI가 <code>edit_image</code> 도구로
         보정한 이미지를 만들어 답변에 넣어줍니다. 이미지를 직접 보지 못하는 모델(<code>qwen4-hermes</code> 등)은
@@ -341,7 +348,7 @@ function ImagePanel({
           <select
             value={draft.imageBackend}
             onChange={(e) => onPatch({ imageBackend: e.target.value as Settings["imageBackend"] })}
-            className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+            className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
           >
             <option value="filter">필터 (Pillow · 기본, GPU 불필요)</option>
             <option value="local">로컬 이미지 모델 (OpenAI 호환 /images/edits)</option>
@@ -357,7 +364,7 @@ function ImagePanel({
                 value={draft.imageEndpoint}
                 onChange={(e) => onPatch({ imageEndpoint: e.target.value })}
                 placeholder="http://localhost:8081/v1"
-                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+                className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
               />
             </Field>
             <Field label="이미지 모델 이름" hint="로컬 이미지 서버에 보낼 model 값입니다. 비워도 됩니다.">
@@ -365,7 +372,7 @@ function ImagePanel({
                 value={draft.imageModel}
                 onChange={(e) => onPatch({ imageModel: e.target.value })}
                 placeholder="image-edit"
-                className="w-full rounded-lg border border-line bg-canvas px-3 py-2 text-[13px] outline-none focus:border-accent/60"
+                className="w-full rounded-xl border border-line/80 bg-canvas/70 px-3 py-2 text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
               />
             </Field>
           </>

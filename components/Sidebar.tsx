@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { SessionInfo } from "@/lib/types";
-import { GearIcon, PlusIcon, SearchIcon, SparkIcon, TrashIcon, XIcon } from "./icons";
+import { GearIcon, PlusIcon, SearchIcon, TrashIcon, XIcon } from "./icons";
+import { BrandMark } from "./Brand";
 
 type SearchResult = { session: SessionInfo; snippet: string };
 
@@ -104,42 +105,50 @@ export default function Sidebar({
 
   return (
     <>
-      {open ? <div onClick={onClose} className="fixed inset-0 z-30 bg-black/30 md:hidden" aria-hidden /> : null}
+      {open ? (
+        <div onClick={onClose} className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm md:hidden" aria-hidden />
+      ) : null}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[272px] shrink-0 flex-col border-r border-line bg-surface transition-transform duration-200 md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[286px] shrink-0 flex-col border-r border-line/80 bg-surface/95 backdrop-blur-xl transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] md:static md:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center gap-2.5 px-4 pb-2 pt-4">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accent-ink">
-            <SparkIcon className="h-4 w-4" />
+        <div className="flex items-center gap-3 px-4 pb-4 pt-5">
+          <BrandMark className="h-8 w-8" alt="Kibon Chat" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[15px] font-semibold tracking-[-0.03em]">Kibon Chat</span>
+              <span className="rounded-full border border-line px-1.5 py-px text-[8.5px] font-medium uppercase tracking-[0.14em] text-muted">
+                Local
+              </span>
+            </div>
+            <p className="mt-0.5 text-[9.5px] font-medium uppercase tracking-[0.2em] text-muted/75">Nabis AI</p>
           </div>
-          <span className="flex-1 text-[15px] font-semibold tracking-tight">Kibon Chat</span>
           <button
             type="button"
             onClick={onClose}
             aria-label="사이드바 닫기"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink md:hidden"
+            className="flex h-8 w-8 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-ink md:hidden"
           >
             <XIcon className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="px-3 pt-2">
+        <div className="px-3">
           <button
             type="button"
             onClick={onNew}
-            className="flex w-full items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-2.5 text-sm font-medium transition-colors hover:border-accent/50 hover:bg-surface-2"
+            className="flex w-full items-center gap-2.5 rounded-xl bg-ink px-3.5 py-2.5 text-sm font-medium text-canvas shadow-[0_12px_28px_-16px_var(--ink)] transition-all hover:opacity-90 active:scale-[0.99]"
           >
             <PlusIcon className="h-4 w-4" />
             새 대화
           </button>
         </div>
 
-        <div className="px-3 pt-2">
+        <div className="px-3 pt-3">
           <div className="relative">
-            <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
               ref={searchRef}
               type="text"
@@ -152,7 +161,7 @@ export default function Sidebar({
                 }
               }}
               placeholder="대화 검색 (⌘K)"
-              className="h-9 w-full rounded-lg border border-line bg-canvas pl-8 pr-7 text-[13px] outline-none placeholder:text-muted focus:border-accent/60"
+              className="h-9 w-full rounded-xl border border-line/80 bg-canvas/60 pl-9 pr-12 text-[13px] outline-none transition-colors placeholder:text-muted/80 focus:border-ink/20 focus:bg-surface"
             />
             {query ? (
               <button
@@ -162,20 +171,31 @@ export default function Sidebar({
                   setQuery("");
                   searchRef.current?.focus();
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted hover:text-ink"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-muted transition-colors hover:bg-surface-2 hover:text-ink"
               >
                 <XIcon className="h-3.5 w-3.5" />
               </button>
-            ) : null}
+            ) : (
+              <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-line bg-surface px-1.5 py-0.5 font-sans text-[10px] text-muted/80">
+                ⌘K
+              </kbd>
+            )}
           </div>
         </div>
 
-        <div className="mt-3 flex-1 overflow-y-auto px-2 pb-2">
+        <div className="flex items-center justify-between px-5 pb-1.5 pt-5">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">대화</span>
+          {sessions.length > 0 ? (
+            <span className="font-mono text-[10px] text-muted/70">{sessions.length}</span>
+          ) : null}
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-2 pb-2">
           {searchingNow ? (
             <div className="flex flex-col gap-0.5">
-              {searching ? <p className="px-2 py-2 text-xs text-muted">검색 중…</p> : null}
+              {searching ? <p className="px-3 py-2 text-xs text-muted">검색 중…</p> : null}
               {!searching && results.length === 0 ? (
-                <p className="px-2 py-2 text-xs text-muted">검색 결과가 없습니다.</p>
+                <p className="px-3 py-2 text-xs text-muted">검색 결과가 없습니다.</p>
               ) : null}
               {results.map((r) => (
                 <button
@@ -185,8 +205,8 @@ export default function Sidebar({
                     onSelect(r.session.id);
                   }}
                   title={r.snippet}
-                  className={`w-full rounded-lg px-3 py-2 text-left transition-colors ${
-                    r.session.id === activeId ? "bg-surface-2" : "hover:bg-surface-2"
+                  className={`w-full rounded-xl px-3.5 py-2.5 text-left transition-colors ${
+                    r.session.id === activeId ? "bg-surface-2 font-medium" : "hover:bg-surface-2/70"
                   }`}
                 >
                   <span className="block truncate text-[13px] font-medium">{r.session.title}</span>
@@ -195,7 +215,7 @@ export default function Sidebar({
               ))}
             </div>
           ) : sessions.length === 0 ? (
-            <p className="px-2 py-3 text-xs text-muted">아직 대화가 없습니다.</p>
+            <p className="px-3 py-2 text-xs leading-relaxed text-muted">아직 대화가 없습니다.</p>
           ) : (
             <ul className="flex flex-col gap-0.5">
               {sessions.map((s) => {
@@ -216,13 +236,16 @@ export default function Sidebar({
                             setEditingId(null);
                           }
                         }}
-                        className="w-full rounded-lg border border-accent/60 bg-canvas px-2.5 py-2 text-[13px] outline-none"
+                        className="w-full rounded-xl border border-accent/50 bg-surface px-2.5 py-2 text-[13px] outline-none ring-2 ring-accent/10"
                       />
                     </li>
                   );
                 }
                 return (
                   <li key={s.id} className="group relative">
+                    {active ? (
+                      <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-accent" aria-hidden />
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => onSelect(s.id)}
@@ -231,10 +254,10 @@ export default function Sidebar({
                         setEditTitle(s.title);
                       }}
                       title={`${s.title} (더블클릭: 이름 변경)`}
-                      className={`w-full truncate rounded-lg py-2 pl-3 pr-9 text-left text-[13px] transition-colors ${
+                      className={`w-full truncate rounded-xl py-2.5 pl-3.5 pr-9 text-left text-[13px] transition-all ${
                         active
-                          ? "bg-surface-2 font-medium text-ink"
-                          : "text-muted hover:bg-surface-2 hover:text-ink"
+                          ? "bg-surface-2/90 font-medium text-ink shadow-[inset_0_0_0_1px_var(--line)]"
+                          : "text-muted hover:bg-surface-2/70 hover:text-ink"
                       }`}
                     >
                       {s.title}
@@ -247,7 +270,7 @@ export default function Sidebar({
                         e.stopPropagation();
                         onDelete(s.id);
                       }}
-                      className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted opacity-0 transition-all hover:bg-line hover:text-danger focus:opacity-100 group-hover:opacity-100"
+                      className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-muted opacity-0 transition-all hover:bg-surface hover:text-danger focus:opacity-100 group-hover:opacity-100"
                     >
                       <TrashIcon className="h-3.5 w-3.5" />
                     </button>
@@ -258,24 +281,28 @@ export default function Sidebar({
           )}
         </div>
 
-        <div className="border-t border-line p-3">
+        <div className="border-t border-line/80 p-3">
           <button
             type="button"
             onClick={onOpenSettings}
             aria-label="설정 열기"
-            className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors hover:bg-surface-2"
+            className="group flex w-full items-center gap-3 rounded-2xl border border-line/80 bg-canvas/50 px-3 py-2.5 text-left transition-all hover:border-line hover:bg-surface-2/70"
           >
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full ${connected ? "bg-emerald-500" : "bg-danger"}`}
-              aria-hidden
-            />
+            <span className="relative flex h-2 w-2 shrink-0" aria-hidden>
+              {connected ? (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-40" />
+              ) : null}
+              <span className={`relative inline-flex h-2 w-2 rounded-full ${connected ? "bg-emerald-500" : "bg-danger"}`} />
+            </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-xs font-medium">{hostOf(baseUrl)}</span>
-              <span className="block text-[11px] text-muted">
+              <span className="mt-0.5 block text-[11px] text-muted">
                 {connected ? `모델 ${modelCount}개 연결됨` : "연결 안 됨"}
               </span>
             </span>
-            <GearIcon className="h-4 w-4 shrink-0 text-muted" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl text-muted transition-colors group-hover:bg-surface group-hover:text-ink">
+              <GearIcon className="h-4 w-4 shrink-0" />
+            </span>
           </button>
         </div>
       </aside>

@@ -114,20 +114,20 @@ export default function ModelManager({ models, onRefresh }: Props) {
         <button
           type="button"
           onClick={onRefresh}
-          className="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          className="flex items-center gap-1.5 rounded-xl border border-line/80 bg-surface px-2.5 py-1.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-ink"
         >
           <RefreshIcon className="h-3.5 w-3.5" /> 새로고침
         </button>
       </div>
 
       {models.length === 0 ? (
-        <p className="rounded-xl border border-line bg-canvas px-4 py-3 text-xs text-muted">
+        <p className="rounded-2xl border border-line/80 bg-canvas/60 px-4 py-3 text-xs text-muted">
           모델이 없습니다. 아래에서 모델 이름을 입력해 받아보세요.
         </p>
       ) : (
         <ul className="space-y-1.5">
           {models.map((m) => (
-            <li key={m.id} className="flex items-center gap-2 rounded-xl border border-line bg-canvas px-3 py-2">
+            <li key={m.id} className="flex items-center gap-2 rounded-2xl border border-line/80 bg-canvas/60 px-3 py-2">
               <span
                 title={m.running ? "메모리에 로드됨" : "메모리에 없음"}
                 className={`h-2 w-2 shrink-0 rounded-full ${m.running ? "bg-emerald-500" : "bg-line"}`}
@@ -160,7 +160,7 @@ export default function ModelManager({ models, onRefresh }: Props) {
         </ul>
       )}
 
-      <div className="rounded-xl border border-line bg-canvas p-4">
+      <div className="rounded-2xl border border-line/80 bg-canvas/60 p-4">
         <p className="mb-2 text-[13px] font-medium">새 모델 받기 (Ollama)</p>
         <form
           onSubmit={(e) => {
@@ -175,12 +175,12 @@ export default function ModelManager({ models, onRefresh }: Props) {
             onChange={(e) => setModelInput(e.target.value)}
             placeholder="예: qwen3:32b, qwen3:8b, nomic-embed-text"
             spellCheck={false}
-            className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[13px] outline-none focus:border-accent/60"
+            className="min-w-0 flex-1 rounded-xl border border-line/80 bg-surface px-3 py-2 font-mono text-[13px] outline-none transition-colors focus:border-accent/50 focus:ring-4 focus:ring-accent/10"
           />
           <button
             type="submit"
             disabled={pulling || !modelInput.trim()}
-            className="rounded-lg bg-accent px-3.5 py-2 text-xs font-medium text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="rounded-xl bg-ink px-3.5 py-2 text-xs font-medium text-canvas transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {pulling ? "받는 중…" : "받기"}
           </button>

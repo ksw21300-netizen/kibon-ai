@@ -8,7 +8,8 @@ import MessageList, { type StreamView, type UiMessage } from "./MessageList";
 import ModelSelect from "./ModelSelect";
 import SettingsDialog from "./SettingsDialog";
 import Sidebar from "./Sidebar";
-import { ColumnsIcon, DownloadIcon, MenuIcon, SparkIcon } from "./icons";
+import { ColumnsIcon, DownloadIcon, MenuIcon } from "./icons";
+import { BrandMark } from "./Brand";
 import { sessionToMarkdown } from "@/lib/export";
 
 const subscribeNoop = () => () => {};
@@ -582,8 +583,8 @@ export default function ChatApp() {
 
   if (!mounted) {
     return (
-      <div className="flex h-dvh items-center justify-center bg-canvas text-muted">
-        <SparkIcon className="h-5 w-5 animate-pulse" />
+      <div className="app-backdrop flex h-dvh items-center justify-center text-muted">
+        <BrandMark className="h-7 w-7 animate-pulse" alt="Kibon Chat" />
       </div>
     );
   }
@@ -591,7 +592,7 @@ export default function ChatApp() {
   const compareModels = chatModels.filter((m) => m.id !== model || m.id === compareModel);
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
+    <div className="app-backdrop flex h-dvh overflow-hidden text-ink">
       <Sidebar
         sessions={sessions}
         activeId={activeId}
@@ -611,17 +612,19 @@ export default function ChatApp() {
       />
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line bg-canvas px-3 sm:px-5">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line/70 bg-canvas/70 px-3 backdrop-blur-xl sm:h-16 sm:px-6">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
             aria-label="사이드바 열기"
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink md:hidden"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-ink md:hidden"
           >
             <MenuIcon className="h-4 w-4" />
           </button>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate text-sm font-medium">{activeSession?.title ?? "새 대화"}</h1>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <h1 className="truncate text-[14px] font-medium tracking-[-0.01em] text-ink/90">
+              {activeSession?.title ?? "새 대화"}
+            </h1>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -630,7 +633,7 @@ export default function ChatApp() {
               disabled={!messages.length}
               title="대화 내보내기 (Markdown)"
               aria-label="대화 내보내기"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-muted transition-colors hover:border-accent/50 hover:text-ink disabled:opacity-40"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line/80 bg-surface/80 text-muted shadow-sm transition-all hover:border-line hover:bg-surface hover:text-ink disabled:opacity-35"
             >
               <DownloadIcon className="h-4 w-4" />
             </button>
@@ -652,10 +655,10 @@ export default function ChatApp() {
               onClick={toggleCompare}
               aria-pressed={Boolean(compareModel)}
               title={compareModel ? "비교 모드 끄기" : "두 모델의 답변을 나란히 비교"}
-              className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-colors ${
+              className={`flex h-9 shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium shadow-sm transition-all ${
                 compareModel
-                  ? "border-accent bg-accent/10 text-ink"
-                  : "border-line bg-surface text-muted hover:border-accent/50 hover:text-ink"
+                  ? "border-accent/40 bg-accent/10 text-ink"
+                  : "border-line/80 bg-surface/80 text-muted hover:border-line hover:bg-surface hover:text-ink"
               }`}
             >
               <ColumnsIcon className="h-4 w-4" />
@@ -674,7 +677,7 @@ export default function ChatApp() {
         </header>
 
         {modelsError && !streaming ? (
-          <div className="border-b border-line bg-danger/10 px-4 py-2 text-center text-xs text-danger">
+          <div className="border-b border-danger/20 bg-danger/[0.06] px-4 py-2 text-center text-xs text-danger">
             모델 목록 오류: {modelsError}
           </div>
         ) : null}

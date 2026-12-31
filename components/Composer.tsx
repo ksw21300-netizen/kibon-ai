@@ -114,8 +114,8 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
   };
 
   return (
-    <div className="border-t border-line bg-canvas px-4 pb-4 pt-3 sm:px-6">
-      <div className="mx-auto w-full max-w-3xl">
+    <div className="relative bg-gradient-to-t from-canvas via-canvas/95 to-transparent px-4 pb-5 pt-2 sm:px-6">
+      <div className="mx-auto w-full max-w-[792px]">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -131,8 +131,10 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
             setDragOver(false);
             if (e.dataTransfer.files.length) void uploadFiles(e.dataTransfer.files);
           }}
-          className={`relative rounded-2xl border bg-surface p-2 shadow-sm transition-colors focus-within:border-accent/60 ${
-            dragOver ? "border-accent ring-2 ring-accent/20" : "border-line"
+          className={`relative rounded-[26px] border bg-surface/95 p-2.5 shadow-[0_18px_50px_-24px_rgba(0,0,0,0.28)] backdrop-blur-xl transition-all ${
+            dragOver
+              ? "border-accent ring-4 ring-accent/15"
+              : "border-line/80 focus-within:border-accent/35 focus-within:ring-[3px] focus-within:ring-accent/[0.08]"
           }`}
         >
           {/* prompt library popover */}
@@ -144,8 +146,8 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
                 className="fixed inset-0 z-10 cursor-default"
                 onClick={() => setPromptOpen(false)}
               />
-              <div className="fade-up absolute bottom-full left-0 z-20 mb-2 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-line bg-surface p-3 shadow-xl">
-                <p className="mb-1.5 text-[11px] font-medium text-muted">빠른 작업</p>
+              <div className="fade-up absolute bottom-full left-0 z-20 mb-3 w-[min(23rem,calc(100vw-2rem))] rounded-2xl border border-line/80 bg-surface/95 p-3.5 shadow-[0_24px_70px_-20px_rgba(0,0,0,0.35)] backdrop-blur-xl">
+                <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">빠른 작업</p>
                 <div className="mb-3 flex flex-wrap gap-1.5">
                   {QUICK_ACTIONS.map((a) => (
                     <button
@@ -154,15 +156,15 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
                       disabled={!value.trim()}
                       title={value.trim() ? "입력창의 내용으로 실행" : "입력창에 내용을 먼저 입력하세요"}
                       onClick={() => runQuickAction(a.build)}
-                      className="rounded-lg border border-line px-2.5 py-1 text-xs transition-colors hover:bg-surface-2 disabled:opacity-40"
+                      className="rounded-lg border border-line/80 bg-surface px-2.5 py-1 text-xs transition-colors hover:border-ink/20 hover:bg-surface-2 disabled:opacity-40"
                     >
                       {a.label}
                     </button>
                   ))}
                 </div>
 
-                <div className="mb-1.5 flex items-center justify-between">
-                  <p className="text-[11px] font-medium text-muted">저장한 프롬프트</p>
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">저장한 프롬프트</p>
                   <button
                     type="button"
                     disabled={!value.trim()}
@@ -211,15 +213,15 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
 
           {/* attachments */}
           {attachments.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5 px-1 pb-1">
+            <div className="flex flex-wrap gap-1.5 px-1.5 pb-1.5 pt-0.5">
               {attachments.map((a) => (
                 <span
                   key={a.id}
-                  className="inline-flex max-w-[220px] items-center gap-1.5 rounded-lg border border-line bg-canvas px-2 py-1 text-xs"
+                  className="inline-flex max-w-[220px] items-center gap-1.5 rounded-xl border border-line/80 bg-canvas/70 px-2.5 py-1.5 text-xs"
                 >
                   {a.kind === "image" && a.url ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={a.url} alt={a.name} className="h-5 w-5 rounded object-cover" />
+                    <img src={a.url} alt={a.name} className="h-5 w-5 rounded-md object-cover" />
                   ) : (
                     <PaperclipIcon className="h-3 w-3 shrink-0 text-muted" />
                   )}
@@ -252,10 +254,10 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
             }}
             rows={1}
             placeholder={disabled ? "먼저 모델을 선택하세요" : "메시지를 입력하세요… (파일은 끌어다 놓아도 됩니다)"}
-            className="max-h-[220px] min-h-[42px] w-full resize-none bg-transparent px-2.5 py-2 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted"
+            className="max-h-[220px] min-h-[44px] w-full resize-none bg-transparent px-2.5 py-2.5 text-[0.9375rem] leading-relaxed outline-none placeholder:text-muted/75"
           />
 
-          <div className="flex items-center justify-between px-1">
+          <div className="flex items-center justify-between px-1 pt-0.5">
             <div className="flex items-center gap-0.5">
               <input
                 ref={fileRef}
@@ -272,7 +274,7 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
                 title="파일 첨부 (문서·텍스트·이미지)"
                 aria-label="파일 첨부"
                 onClick={() => fileRef.current?.click()}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-xl text-muted transition-colors hover:bg-surface-2 hover:text-ink"
               >
                 <PaperclipIcon className="h-4 w-4" />
               </button>
@@ -281,7 +283,7 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
                 title="프롬프트 라이브러리"
                 aria-label="프롬프트 라이브러리"
                 onClick={() => setPromptOpen((o) => !o)}
-                className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+                className="flex h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-ink"
               >
                 <BookmarkIcon className="h-3.5 w-3.5" />
                 프롬프트
@@ -294,7 +296,7 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
                 onClick={onStop}
                 title="생성 중지"
                 aria-label="생성 중지"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-ink transition-colors hover:bg-line"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-ink text-canvas transition-all hover:opacity-90 active:scale-95"
               >
                 <StopIcon className="h-4 w-4" />
               </button>
@@ -304,15 +306,16 @@ export default function Composer({ onSend, onQuickSend, onStop, streaming, disab
                 disabled={!canSend}
                 title="전송"
                 aria-label="전송"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-30"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink shadow-[0_8px_20px_-10px_var(--accent)] transition-all hover:brightness-105 active:scale-95 disabled:opacity-30 disabled:shadow-none"
               >
                 <SendIcon className="h-4 w-4" />
               </button>
             )}
           </div>
         </form>
-        <p className="mt-2 text-center text-[11px] text-muted">
-          Enter 전송 · Shift+Enter 줄바꿈 · 대화는 이 컴퓨터에만 저장됩니다
+        <p className="mt-2.5 text-center text-[10.5px] tracking-[0.01em] text-muted/80">
+          Enter 전송 <span className="mx-1 text-muted/40">·</span> Shift+Enter 줄바꿈{" "}
+          <span className="mx-1 text-muted/40">·</span> 대화는 이 컴퓨터에만 저장됩니다
         </p>
       </div>
     </div>
